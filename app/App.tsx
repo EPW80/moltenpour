@@ -22,6 +22,7 @@ import { PourScreen, type Phase } from './ceremony/PourScreen';
 import { APP_GROUND, COLOR, COLUMN_RULE, FONT, RARITY_PRESENTATION, RADIUS } from './design/tokens';
 import { useIsWide } from './design/viewport';
 import { Intro, introInitial } from './intro/Intro';
+import { ErrorBoundary } from './ErrorBoundary';
 import type { Rarity } from './sigil/rarity';
 import { ApiError, getConfig, listPours, mintPour } from './pour/api';
 import type { MintRequest, PourRecord } from './pour/record';
@@ -31,8 +32,7 @@ import './certificate/print.css';
 
 type View = 'ceremony' | 'collection' | 'certificate';
 
-// Views load on first use. The decorative WebGL ground waits for interaction;
-// lazy alone would still download Three.js on the initial ceremony render.
+// Views load on first use. The decorative WebGL ground mounts after the intro.
 const Gallery = lazy(() => import('./collection/Gallery').then((m) => ({ default: m.Gallery })));
 const CertificateView = lazy(() => import('./certificate/CertificateView').then((m) => ({ default: m.CertificateView })));
 const MoltenBackground = lazy(() => import('./design/MoltenBackground').then((m) => ({ default: m.MoltenBackground })));
@@ -217,9 +217,11 @@ export function App() {
       }}
     >
       {!introVisible && view !== 'certificate' && (
-        <Suspense fallback={null}>
-          <MoltenBackground dimmed={phase === 'pouring'} />
-        </Suspense>
+        <ErrorBoundary fallback={null}>
+          <Suspense fallback={null}>
+            <MoltenBackground dimmed={phase === 'pouring'} />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {/* The ledger-paper ground, full-bleed. Decorative, and never in the way
           of a pointer. */}

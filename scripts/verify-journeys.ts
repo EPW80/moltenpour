@@ -87,7 +87,13 @@ try {
     await page.setViewport({ width, height: 900 });
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
     const errors: string[] = [];
-    page.on('pageerror', (err) => errors.push(String(err)));
+    let smokeBlocked = false;
+    page.on('pageerror', (err) => {
+      // React development builds also report caught errors to the browser.
+      const message = String(err);
+      if (width === 390 && message.endsWith('Failed to fetch dynamically imported module: http://localhost:5201/app/design/MoltenBackground.tsx')) return;
+      errors.push(message);
+    });
     await page.evaluateOnNewDocument(() => {
       sessionStorage.setItem('molten-pour:intro-seen', '1');
       const original = WebGLRenderingContext.prototype.drawArrays;
@@ -106,6 +112,11 @@ try {
     page.on('request', (request) => {
       void (async () => {
         const path = new URL(request.url()).pathname;
+        if (width === 390 && path.endsWith('/MoltenBackground.tsx')) {
+          await request.abort();
+          smokeBlocked = true;
+          return;
+        }
         const respond = (body: unknown, status = 200) => request.respond({ status, contentType: 'application/json', body: JSON.stringify(body) });
         if (path === '/api/config') {
           // Keep configuration pending long enough to try opening the vessel.
@@ -190,6 +201,7 @@ try {
     listBad = true;
     await click(page, 'Complete disbursement');
     await page.waitForSelector('.certificate-page');
+    if (width === 390) assert(smokeBlocked, 'mobile journey must run with the smoke download blocked');
     assert(requests.every((r) => JSON.stringify(r) === JSON.stringify(requests[0])), 'retry changed request');
     assert.equal(requests[0].telemetry.dropletsLanded, originalDrops);
     assert(requests[0].telemetry.holdMs > 0);
