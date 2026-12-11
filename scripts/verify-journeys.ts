@@ -147,6 +147,24 @@ try {
     await waitText(page, 'The register is open and empty');
     await click(page, 'The ceremony');
 
+    // Dispatch both events in the same frame so the rig cannot acquire hold time.
+    for (const input of ['pointer', 'keyboard']) {
+      await vessel!.evaluate((el, input) => {
+        if (input === 'pointer') {
+          el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }));
+          el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 }));
+        } else {
+          el.focus();
+          el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: ' ' }));
+          el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: ' ' }));
+        }
+      }, input);
+      await waitText(page, 'Live · vessel ready');
+      assert(await (await button(page, 'Complete disbursement')).evaluate((el) => el.disabled));
+      assert.equal(requests.length, 0);
+    }
+    const beforeFullHold = await page.evaluate(() => Date.now());
+
     await vessel!.focus();
     await page.keyboard.down('Space'); await pause(600); await page.keyboard.up('Space');
     await waitSettled(page);
@@ -186,6 +204,7 @@ try {
     assert(await (await button(page, 'The collection')).evaluate((el) => el.disabled), 'navigation enabled during seal');
     await waitText(page, 'The pour has been kept');
     assert.equal(requests.length, 3, 'expected bounded automatic retries');
+    assert(requests[0].timestampMs >= beforeFullHold, 'short press retained its start time');
     mintBad = false;
     listBad = true;
     await click(page, 'Complete disbursement');
