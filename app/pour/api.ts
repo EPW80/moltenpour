@@ -12,7 +12,7 @@
 
 import { TIERS } from "../ceremony/tiers";
 import { RARITIES } from "../sigil/rarity";
-import type { MintRequest, PourRecord, ServerConfig } from "./record";
+import type { MintRequest, PourPage, PourRecord, ServerConfig } from "./record";
 
 /**
  * network   the request never got an answer (offline, refused, reset)
@@ -211,6 +211,25 @@ export async function listPours(opts: ApiOptions = {}): Promise<PourRecord[]> {
     throw new ApiError("server", 0, "The ledger returned a malformed listing.");
   list.forEach(assertPourRecord);
   return list;
+}
+
+export async function listPourPage(before?: number, opts: ApiOptions = {}): Promise<PourPage> {
+  const query = new URLSearchParams({ limit: "60" });
+  if (before !== undefined) query.set("before", String(before));
+  const page = await jsonBody(await apiFetch(`/api/pours?${query}`, {}, opts));
+  if (!isObject(page) || !Array.isArray(page.records))
+    throw new ApiError("server", 0, "The ledger returned a malformed page.");
+  page.records.forEach(assertPourRecord);
+  if (page.nextBefore !== undefined &&
+      (!Number.isSafeInteger(page.nextBefore) || page.nextBefore !== page.records.at(-1)?.ledgerPosition))
+    throw new ApiError("server", 0, "The ledger returned a malformed page cursor.");
+  if (before === undefined || page.summary !== undefined) {
+    const summary = page.summary;
+    if (!isObject(summary) || typeof summary.count !== "number" || !Number.isSafeInteger(summary.count) || summary.count < page.records.length ||
+        typeof summary.totalCents !== "number" || !Number.isSafeInteger(summary.totalCents) || summary.totalCents < 0)
+      throw new ApiError("server", 0, "The ledger returned a malformed collection summary.");
+  }
+  return page as PourPage;
 }
 
 export async function getPour(id: string, opts: ApiOptions = {}): Promise<PourRecord> {

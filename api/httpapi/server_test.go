@@ -114,6 +114,80 @@ func (v *visitor) list() []pour.Record {
 	return out
 }
 
+func TestListPoursPages(t *testing.T) {
+	h := newTestServer(t)
+	owner, other := newVisitor(t, h), newVisitor(t, h)
+	var positions []int
+	for i := range 1000 {
+		tier := 0
+		if i == 500 {
+			other.mint(2)
+			tier = 1
+		}
+		positions = append(positions, owner.mint(tier).LedgerPosition)
+	}
+	readPage := func(v *visitor, before int) pour.Page {
+		t.Helper()
+		path := "/api/pours?limit=60"
+		if before > 0 {
+			path += fmt.Sprintf("&before=%d", before)
+		}
+		w := v.do(http.MethodGet, path, "")
+		if w.Code != http.StatusOK {
+			t.Fatalf("list page: got %d, body %s", w.Code, w.Body.String())
+		}
+		var page pour.Page
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	page := readPage(owner, 0)
+	if page.Summary == nil || page.Summary.Count != 1000 || page.Summary.TotalCents != 299 || len(page.Records) != 60 {
+		t.Fatalf("unexpected first page metadata: has %d records and summary %+v", len(page.Records), page.Summary)
+	}
+	newest := owner.mint(0)
+	index := len(positions) - 1
+	for {
+		if len(page.Records) == 0 || len(page.Records) > 60 {
+			t.Fatalf("unexpected size %d", len(page.Records))
+		}
+		for _, rec := range page.Records {
+			if index < 0 || positions[index] != rec.LedgerPosition {
+				t.Fatalf("unexpected ledger position %d at index %d", rec.LedgerPosition, index)
+			}
+			index--
+		}
+		if page.NextBefore == 0 {
+			break
+		}
+		page = readPage(owner, page.NextBefore)
+		if page.Summary != nil {
+			t.Fatal("only the first page should include a summary")
+		}
+	}
+	if index != -1 {
+		t.Fatalf("pagination skipped %d records", index+1)
+	}
+	if fresh := readPage(owner, 0); fresh.Records[0].ID != newest.ID || fresh.Summary.Count != 1001 {
+		t.Fatal("first-page refresh did not include the new mint")
+	}
+	if stranger := readPage(other, 0); len(stranger.Records) != 1 || stranger.Summary.Count != 1 || stranger.NextBefore != 0 {
+		t.Fatal("another owner saw records outside their collection")
+	}
+	if empty := readPage(newVisitor(t, h), 0); empty.Records == nil || len(empty.Records) != 0 || *empty.Summary != (pour.CollectionSummary{}) {
+		t.Fatal("empty first page should include an empty array and a zero summary")
+	}
+	if legacy := owner.list(); len(legacy) != 1001 {
+		t.Fatalf("legacy list returned %d records, want 1001", len(legacy))
+	}
+	for _, query := range []string{"limit=0", "limit=61", "limit=", "before=1", "limit=60&before=-1"} {
+		if w := owner.do(http.MethodGet, "/api/pours?"+query, ""); w.Code != http.StatusBadRequest {
+			t.Errorf("invalid query %s returned %d", query, w.Code)
+		}
+	}
+}
+
 // The end-to-end version of the guarantee: two browsers, one server, and
 // neither can see the other's ledger. This is what "YOUR POURS" now means.
 func TestTwoVisitorsHaveSeparateLedgers(t *testing.T) {

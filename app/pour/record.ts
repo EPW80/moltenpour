@@ -53,6 +53,14 @@ export type MintRequest = {
   telemetry: Telemetry;
 };
 
+export type CollectionSummary = { count: number; totalCents: number };
+
+export type PourPage = {
+  records: PourRecord[];
+  nextBefore?: number;
+  summary?: CollectionSummary;
+};
+
 /**
  * What the deployment will accept, as opposed to what the ceremony can draw.
  *

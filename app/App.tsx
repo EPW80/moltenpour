@@ -23,8 +23,8 @@ import { APP_GROUND, COLOR, COLUMN_RULE, FONT, RARITY_PRESENTATION, RADIUS } fro
 import { useIsWide } from './design/viewport';
 import { Intro, introInitial } from './intro/Intro';
 import type { Rarity } from './sigil/rarity';
-import { ApiError, getConfig, listPours, mintPour } from './pour/api';
-import type { MintRequest, PourRecord } from './pour/record';
+import { ApiError, getConfig, listPourPage, mintPour } from './pour/api';
+import type { CollectionSummary, MintRequest, PourRecord } from './pour/record';
 
 import './certificate/fonts/bodoni.css';
 import './certificate/print.css';
@@ -106,6 +106,9 @@ export function App() {
   const [configState, setConfigState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [collectionState, setCollectionState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [collectionNotice, setCollectionNotice] = useState<string | null>(null);
+  const [collectionSummary, setCollectionSummary] = useState<CollectionSummary>();
+  const [nextBefore, setNextBefore] = useState<number>();
+  const [failedBefore, setFailedBefore] = useState<number>();
   const [draftGeneration, setDraftGeneration] = useState(0);
   const [phase, setPhase] = useState<Phase>('idle');
   const [rarity, setRarity] = useState<Rarity>('Common');
@@ -115,21 +118,20 @@ export function App() {
   const mintPending = useRef(false);
   const listingSequence = useRef(0);
   const configSequence = useRef(0);
-  const mintedRecords = useRef(new Map<string, PourRecord>());
-
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (before?: number) => {
     const sequence = ++listingSequence.current;
     setCollectionState('loading');
     setCollectionNotice(null);
     try {
-      const records = await listPours();
+      const page = await listPourPage(before);
       if (sequence !== listingSequence.current) return;
-      const merged = new Map(records.map((record) => [record.id, record]));
-      for (const [id, record] of mintedRecords.current) merged.set(id, record);
-      setPours([...merged.values()].sort((a, b) => b.ledgerPosition - a.ledgerPosition));
+      setPours((records) => before === undefined ? page.records : [...records, ...page.records]);
+      if (page.summary) setCollectionSummary(page.summary);
+      setNextBefore(page.nextBefore);
       setCollectionState('ready');
     } catch (e) {
       if (sequence !== listingSequence.current) return;
+      setFailedBefore(before);
       setCollectionState('error');
       setCollectionNotice(readNotice(e));
     }
@@ -168,7 +170,6 @@ export function App() {
     void (async () => {
       try {
         const [record] = await Promise.all([mintPour(request), held]);
-        mintedRecords.current.set(record.id, record);
         setPours((records) => [record, ...records.filter((p) => p.id !== record.id)]
           .sort((a, b) => b.ledgerPosition - a.ledgerPosition));
         setCurrent(record);
@@ -325,7 +326,7 @@ export function App() {
           The ceremony
         </Tab>
         <Tab disabled={sealing} active={view === 'collection'} onClick={() => setView('collection')}>
-          The collection · {pours.length}
+          The collection{collectionSummary && ` · ${collectionSummary.count}`}
         </Tab>
         {current && (
           <Tab disabled={sealing} active={view === 'certificate'} onClick={() => setView('certificate')}>
@@ -362,7 +363,9 @@ export function App() {
             <Gallery
               state={collectionState}
               notice={collectionNotice}
-              onRetry={() => void refresh()}
+              onRetry={() => void refresh(failedBefore)}
+              onLoadMore={nextBefore === undefined ? undefined : () => void refresh(nextBefore)}
+              totalCents={collectionSummary?.totalCents}
               pours={pours}
               current={current}
               wide={wide}

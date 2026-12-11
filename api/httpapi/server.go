@@ -235,9 +235,36 @@ func (s *Server) handleMint(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	var limit, before int
+	if query.Has("limit") || query.Has("before") {
+		var err error
+		limit, err = strconv.Atoi(query.Get("limit"))
+		if err != nil || limit < 1 || limit > 60 {
+			s.writeErr(w, http.StatusBadRequest, "limit must be between 1 and 60")
+			return
+		}
+		if query.Has("before") {
+			before, err = strconv.Atoi(query.Get("before"))
+			if err != nil || before < 1 {
+				s.writeErr(w, http.StatusBadRequest, "before must be a positive ledger position")
+				return
+			}
+		}
+	}
 	ownerID, err := s.sessions.OwnerID(w, r)
 	if err != nil {
 		s.writeErr(w, http.StatusInternalServerError, "could not establish a session")
+		return
+	}
+	if limit > 0 {
+		page, err := s.store.ListPage(r.Context(), ownerID, before, limit)
+		if err != nil {
+			s.logFor(r).Error("listing a ledger page", "err", err)
+			s.writeErr(w, http.StatusInternalServerError, "could not read the ledger")
+			return
+		}
+		s.writeJSON(w, http.StatusOK, page)
 		return
 	}
 	records, err := s.store.List(r.Context(), ownerID)

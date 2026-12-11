@@ -26,6 +26,17 @@ type MintKey struct {
 	TierIndex   int
 }
 
+type CollectionSummary struct {
+	Count      int `json:"count"`
+	TotalCents int `json:"totalCents"`
+}
+
+type Page struct {
+	Records    []Record           `json:"records"`
+	NextBefore int                `json:"nextBefore,omitempty"`
+	Summary    *CollectionSummary `json:"summary,omitempty"`
+}
+
 // Store is the pour ledger.
 //
 // Every read is scoped to an owner. A pour belonging to someone else must come
@@ -44,6 +55,9 @@ type Store interface {
 	Append(ctx context.Context, key MintKey, mint func(ledgerPosition int) (Record, error)) (rec Record, replayed bool, err error)
 	Get(ctx context.Context, id, ownerID string) (Record, error)
 	List(ctx context.Context, ownerID string) ([]Record, error)
+	// ListPage reads newest first, below before. A zero before requests the
+	// first page and includes a summary of the entire owner's collection.
+	ListPage(ctx context.Context, ownerID string, before, limit int) (Page, error)
 	// Ping reports whether the ledger can be read. Liveness says the process is
 	// up; this says it can still do its one job.
 	Ping(ctx context.Context) error
@@ -120,6 +134,41 @@ func (s *memoryStore) List(_ context.Context, ownerID string) ([]Record, error) 
 		}
 	}
 	return out, nil
+}
+
+func (s *memoryStore) ListPage(_ context.Context, ownerID string, before, limit int) (Page, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	records := make([]Record, 0, limit+1)
+	var summary *CollectionSummary
+	if before == 0 {
+		summary = &CollectionSummary{}
+	}
+	for i := len(s.records) - 1; i >= 0; i-- {
+		rec := s.records[i]
+		if rec.OwnerID != ownerID || (before > 0 && rec.LedgerPosition >= before) {
+			continue
+		}
+		if len(records) < limit+1 {
+			records = append(records, rec)
+		}
+		if summary != nil {
+			summary.Count++
+			summary.TotalCents += rec.AmountCents
+		} else if len(records) > limit {
+			break
+		}
+	}
+	return makePage(records, limit, summary), nil
+}
+
+func makePage(records []Record, limit int, summary *CollectionSummary) Page {
+	page := Page{Records: records, Summary: summary}
+	if len(records) > limit {
+		page.Records = records[:limit]
+		page.NextBefore = records[limit-1].LedgerPosition
+	}
+	return page
 }
 
 func (s *memoryStore) Ping(context.Context) error { return nil }

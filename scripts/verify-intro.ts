@@ -116,7 +116,7 @@ async function open(mode: Mode, harness = false, width = 1280) {
       const path = new URL(request.url()).pathname;
       if (path.endsWith('.ts') || path.endsWith('.tsx')) modules.push(path);
       if (path === '/api/config' || path === '/api/pours') {
-        await request.respond({ status: 200, contentType: 'application/json', body: path === '/api/config' ? '{"maxTierIndex":2}' : '[]' });
+        await request.respond({ status: 200, contentType: 'application/json', body: path === '/api/config' ? '{"maxTierIndex":2}' : '{"records":[],"summary":{"count":0,"totalCents":0}}' });
       } else if (path.endsWith('/introScene.ts') && mode === 'reject') {
         await request.abort();
       } else {
