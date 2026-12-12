@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	"moltenpour/api/payments"
 	"moltenpour/api/sigil"
 
 	_ "modernc.org/sqlite"
@@ -62,7 +63,10 @@ type sqliteStore struct {
 //
 // Pass ":memory:" for an ephemeral one — used by the tests to exercise this
 // implementation rather than only the in-memory map.
-func NewSQLiteStore(path string) (Store, error) {
+func NewSQLiteStore(path string) (interface {
+	Store
+	payments.OrderStore
+}, error) {
 	// WAL so a reader is never blocked by the writer; busy_timeout so a
 	// contended write waits rather than failing outright. _txlock=immediate is
 	// what lets that wait happen: Append reads before it writes, and a deferred
@@ -87,6 +91,10 @@ func NewSQLiteStore(path string) (Store, error) {
 		err = explainStartIndexFailure(db, err)
 		db.Close()
 		return nil, err
+	}
+	if _, err := db.Exec(orderSchema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("create order schema: %w", err)
 	}
 	return &sqliteStore{db: db}, nil
 }
