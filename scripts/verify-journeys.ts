@@ -100,6 +100,8 @@ try {
     let configBad = true;
     let listBad = true;
     let mintBad = true;
+    let loseMintResponse = false;
+    let mintExpired = false;
     const requests: MintRequest[] = [];
     const records: PourRecord[] = [];
     await page.setRequestInterception(true);
@@ -118,14 +120,18 @@ try {
           requests.push(body);
           await pause(200);
           if (mintBad) { await respond({ error: 'temporarily unavailable' }, 503); return; }
-          const record: PourRecord = records[0] ?? {
-            ...body, id: 'journey-1', ledgerPosition: 1, amountCents: 0,
+          if (mintExpired) { await respond({ error: 'This pour has lapsed', code: 'expired' }, 400); return; }
+          const replay = records.find((record) => record.timestampMs === body.timestampMs);
+          const position = records.length + 1;
+          const record: PourRecord = replay ?? {
+            ...body, id: `journey-${position}`, ledgerPosition: position, amountCents: 0,
             violations: [], seed: 42, rarity: 'Common', rarityScore: 200,
-            serial: 'MP-0000001-002A', batch: '001-Q', massGrams: body.telemetry.dropletsLanded * 3.79,
+            serial: `MP-${String(position).padStart(7, '0')}-002A`, batch: '001-Q', massGrams: body.telemetry.dropletsLanded * 3.79,
             issued: '2026-11-14',
           };
-          if (!records.length) records.push(record);
-          await respond(record, 201);
+          if (!replay) records.unshift(record);
+          if (loseMintResponse) { await request.abort('connectionreset'); return; }
+          await respond(record, replay ? 200 : 201);
         } else await request.continue();
       })().catch((err) => errors.push(String(err)));
     });
@@ -273,6 +279,51 @@ try {
     await click(page, 'The ceremony');
     await waitSettled(page);
     assert((await drops(page)) > 0, 'navigation during pouring lost draft');
+
+    if (width === 1280) {
+      const savedDrops = await drops(page);
+      const beforeReplay = requests.length;
+      await page.reload();
+      await waitText(page, 'Seal saved pour');
+      assert.equal(await page.$('[aria-label="Hold to pour"]'), null, 'saved pour must block a new draft');
+      loseMintResponse = true;
+      await click(page, 'Seal saved pour');
+      await waitText(page, 'The pour has been kept');
+      assert.equal(records.length, 2, 'dropped responses must still represent one committed record');
+      assert.equal(requests[beforeReplay].telemetry.dropletsLanded, savedDrops);
+
+      await page.reload();
+      loseMintResponse = false;
+      await click(page, 'Seal saved pour');
+      await page.waitForSelector('.certificate-page');
+      await waitText(page, records[0].serial);
+      assert.deepEqual(requests.slice(beforeReplay), Array(4).fill(requests[beforeReplay]), 'reload changed the seal request');
+      assert.equal(records.length, 2, 'retry appended a duplicate');
+
+      await page.reload();
+      const vesselSelector = '[aria-label="Hold to pour"]';
+      const settleNewPour = async () => {
+        await page.waitForFunction(() => document.querySelector('[aria-label="Hold to pour"]')?.getAttribute('aria-disabled') === 'false');
+        await page.focus(vesselSelector);
+        await page.keyboard.down('Space'); await pause(300); await page.keyboard.up('Space');
+        await waitSettled(page);
+      };
+      await settleNewPour();
+      await page.reload();
+      await waitText(page, 'Seal saved pour');
+      mintExpired = true;
+      await click(page, 'Seal saved pour');
+      await waitText(page, 'This pour has lapsed');
+      await page.reload();
+      await settleNewPour();
+      await page.reload();
+      await waitText(page, 'Seal saved pour');
+      await click(page, 'Discard');
+      await page.reload();
+      await page.waitForSelector(vesselSelector);
+      assert.equal(await page.$('#saved-pour-heading'), null, 'discarded draft returned after reload');
+      console.log('Saved pour survives reload and lost mint response, then clears on seal, expiry, or discard');
+    }
     assert.deepEqual(errors, [], 'browser errors');
     await page.close();
     console.log(`${width}px: configuration, collection, navigation, retry, context loss, print, and focus journeys passed`);

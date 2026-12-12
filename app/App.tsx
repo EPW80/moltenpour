@@ -21,6 +21,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { PourScreen, type Phase } from './ceremony/PourScreen';
 import { APP_GROUND, COLOR, COLUMN_RULE, FONT, RARITY_PRESENTATION, RADIUS } from './design/tokens';
 import { useIsWide } from './design/viewport';
+import { readSettledDraft, writeSettledDraft } from './pour/settledDraft';
 import { Intro, introInitial } from './intro/Intro';
 import type { Rarity } from './sigil/rarity';
 import { ApiError, getConfig, listPours, mintPour } from './pour/api';
@@ -86,6 +87,7 @@ export function App() {
   const [view, setView] = useState<View>('ceremony');
   const [pours, setPours] = useState<PourRecord[]>([]);
   const [current, setCurrent] = useState<PourRecord | null>(null);
+  const [recoveredDraft, setRecoveredDraft] = useState(readSettledDraft);
   const [notice, setNotice] = useState<string | null>(null);
   const [sealing, setSealing] = useState(false);
   // Rendering resumes at fade start; interaction waits until the overlay is gone.
@@ -107,7 +109,7 @@ export function App() {
   const [collectionState, setCollectionState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [collectionNotice, setCollectionNotice] = useState<string | null>(null);
   const [draftGeneration, setDraftGeneration] = useState(0);
-  const [phase, setPhase] = useState<Phase>('idle');
+  const [phase, setPhase] = useState<Phase>(recoveredDraft ? 'settled' : 'idle');
   const [rarity, setRarity] = useState<Rarity>('Common');
 
   const wide = useIsWide();
@@ -157,6 +159,14 @@ export function App() {
     configSequence.current++;
   }, []);
 
+  const clearDraft = useCallback(() => {
+    writeSettledDraft(null);
+    setRecoveredDraft(null);
+    setDraftGeneration((generation) => generation + 1);
+    setPhase('idle');
+    setRarity('Common');
+  }, []);
+
   const mint = useCallback((request: MintRequest) => {
     if (mintPending.current) return;
     mintPending.current = true;
@@ -173,9 +183,7 @@ export function App() {
           .sort((a, b) => b.ledgerPosition - a.ledgerPosition));
         setCurrent(record);
         setView('certificate');
-        setDraftGeneration((generation) => generation + 1);
-        setPhase('idle');
-        setRarity('Common');
+        clearDraft();
         void refresh();
       } catch (e) {
         await held;
@@ -184,16 +192,14 @@ export function App() {
         // closed over its start time. Clear the retained draft so the schedule
         // returns to idle instead of offering a seal that can never succeed.
         if (e instanceof ApiError && e.code === 'expired') {
-          setDraftGeneration((generation) => generation + 1);
-          setPhase('idle');
-          setRarity('Common');
+          clearDraft();
         }
       } finally {
         mintPending.current = false;
         setSealing(false);
       }
     })();
-  }, [refresh]);
+  }, [clearDraft, refresh]);
 
   const { accent } = RARITY_PRESENTATION[rarity];
   const poured = phase !== 'idle';
@@ -336,25 +342,38 @@ export function App() {
 
       <main ref={(el) => { if (el) el.inert = sealing; }} style={{ position: 'relative', paddingTop: 'clamp(20px, 2.6vw, 32px)' }}>
         <div hidden={view !== 'ceremony'}>
-          {configState === 'loading' && <p role="status">Checking available tiers…</p>}
-          {configState === 'error' && <p role="alert">Available tiers could not be loaded. <button type="button" onClick={() => void loadConfig()}>Retry availability</button></p>}
-          <PourScreen
-            key={draftGeneration}
-            active={view === 'ceremony' && !introBusy}
-            enabled={configState === 'ready' && !introVisible}
-            tierIndex={tierIndex}
-            onTierIndex={setTierIndex}
-            maxTierIndex={maxTierIndex}
-            phase={phase}
-            onPhase={setPhase}
-            rarity={rarity}
-            onRarity={setRarity}
-            notice={notice}
-            onNotice={setNotice}
-            sealing={sealing}
-            wide={wide}
-            onMint={mint}
-          />
+          {recoveredDraft ? (
+            <section aria-labelledby="saved-pour-heading" style={{ border: `1px solid ${COLOR.ruleMid}`, borderRadius: RADIUS.panel, padding: 24 }}>
+              <h2 id="saved-pour-heading">Saved pour</h2>
+              {notice && <p role="alert">{notice}</p>}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+                <button type="button" disabled={sealing} onClick={() => mint(recoveredDraft)}>Seal saved pour</button>
+                <button type="button" disabled={sealing} onClick={() => { clearDraft(); setNotice(null); }}>Discard</button>
+              </div>
+            </section>
+          ) : (
+            <>
+              {configState === 'loading' && <p role="status">Checking available tiers…</p>}
+              {configState === 'error' && <p role="alert">Available tiers could not be loaded. <button type="button" onClick={() => void loadConfig()}>Retry availability</button></p>}
+              <PourScreen
+                key={draftGeneration}
+                active={view === 'ceremony' && !introBusy}
+                enabled={configState === 'ready' && !introVisible}
+                tierIndex={tierIndex}
+                onTierIndex={setTierIndex}
+                maxTierIndex={maxTierIndex}
+                phase={phase}
+                onPhase={setPhase}
+                rarity={rarity}
+                onRarity={setRarity}
+                notice={notice}
+                onNotice={setNotice}
+                sealing={sealing}
+                wide={wide}
+                onMint={mint}
+              />
+            </>
+          )}
         </div>
 
         {view === 'collection' && (

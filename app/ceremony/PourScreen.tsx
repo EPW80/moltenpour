@@ -43,6 +43,7 @@ import { formatConsideration, reachableRarity, TIERS, tierAt } from "./tiers";
 import { classify, scoreParts, THRESHOLDS, type Rarity } from "../sigil/rarity";
 import { CARD_BORDER, CARD_GROUND, CARD_SHADOW, COLOR, FONT, GRAIN_URL, RARITY_PRESENTATION, RADIUS } from "../design/tokens";
 import type { MintRequest } from "../pour/record";
+import { writeSettledDraft } from "../pour/settledDraft";
 
 export type Phase = "idle" | "pouring" | "settling" | "settled";
 
@@ -223,6 +224,7 @@ export function PourScreen({
   const discard = useCallback(() => {
     if (liveRef.current.sealing) return;
     requestRef.current = null;
+    writeSettledDraft(null);
     pouringRef.current = false;
     startedAtRef.current = null;
     resetRig(rigRef.current);
@@ -307,6 +309,14 @@ export function PourScreen({
 
       const justSettled = liveRef.current.phase === "settling" && isSettled(rig, pouringRef.current);
       if (justSettled) {
+        if (startedAtRef.current !== null && requestRef.current === null) {
+          requestRef.current = {
+            tierIndex: liveRef.current.tierIndex,
+            timestampMs: startedAtRef.current,
+            telemetry: telemetryOf(rig),
+          };
+          writeSettledDraft(requestRef.current);
+        }
         liveRef.current.onPhase("settled");
       }
 
@@ -1137,17 +1147,9 @@ export function PourScreen({
         >
           <button
             type="button"
-            disabled={!settled || sealing}
+            disabled={!settled || sealing || requestRef.current === null}
             onClick={() => {
-              if (!settled || sealing) return;
-              requestRef.current ??= {
-                tierIndex,
-                // The pour's real start, not the mint time: it feeds the seed
-                // hash, so a later figure would mint a sigil the user never saw.
-                timestampMs: startedAtRef.current ?? Date.now(),
-                telemetry: telemetryOf(rigRef.current),
-              };
-              onMint(requestRef.current);
+              if (settled && !sealing && requestRef.current) onMint(requestRef.current);
             }}
             style={{
               position: "relative",
