@@ -23,10 +23,10 @@ primary_region = "sjc"
   MOLTENPOUR_TRUSTED_PROXIES = "172.16.0.0/12"
 
   MOLTENPOUR_MAX_TIER = "0"
-  # Launch Measure and Draught after the Stripe signing secret, live API key,
-  # and active tax registrations have been verified.
-  MOLTENPOUR_PAYMENTS_PROVIDER = "off"
-  MOLTENPOUR_CHECKOUT_MAX_TIER = "0"
+  # Set the Checkout ceiling to 0 to pause new paid orders while keeping
+  # webhook delivery and redemption available for existing orders.
+  MOLTENPOUR_PAYMENTS_PROVIDER = "stripe"
+  MOLTENPOUR_CHECKOUT_MAX_TIER = "2"
   MOLTENPOUR_PUBLIC_ORIGIN = "https://moltenpour.fly.dev"
   STRIPE_TAX_CODE = "txcd_10505001"
   STRIPE_TAX_BEHAVIOR = "exclusive"
