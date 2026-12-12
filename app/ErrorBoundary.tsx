@@ -2,14 +2,12 @@ import { Component, type ReactNode } from "react";
 
 import { COLOR, FONT, RADIUS } from "./design/tokens";
 
-type Props = { children: ReactNode };
+type Props = { children: ReactNode; fallback?: ReactNode };
 type State = { failed: boolean };
 
 /**
- * The last line of defence against a blank page. A render error anywhere below
- * unmounts the whole tree with no recourse; this catches it and offers the one
- * recovery that always applies — reload — in the register's own voice rather
- * than a browser error.
+ * Render a local fallback for an optional subtree, or offer to reload the
+ * register when the application itself cannot render.
  */
 export class ErrorBoundary extends Component<Props, State> {
   state: State = { failed: false };
@@ -26,6 +24,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render(): ReactNode {
     if (!this.state.failed) return this.props.children;
+    if (this.props.fallback !== undefined) return this.props.fallback;
     return (
       <div
         style={{
