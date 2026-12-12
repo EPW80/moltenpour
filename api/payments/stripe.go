@@ -25,7 +25,8 @@ type Stripe struct {
 }
 
 func NewStripe(key string) (*Stripe, error) {
-	if !strings.HasPrefix(key, "sk_test_") && !strings.HasPrefix(key, "rk_test_") {
+	prefix, remainder, ok := strings.Cut(key, "_test_")
+	if !ok || remainder == "" || (prefix != "sk" && prefix != "rk" && prefix != "rkcs") {
 		return nil, errors.New("Stripe requires a sandbox API key")
 	}
 	return &Stripe{
@@ -85,6 +86,35 @@ func (s *Stripe) CreateCheckout(ctx context.Context, o Order) (CheckoutSession, 
 	}
 	return CheckoutSession{
 		ID: session.ID, URL: session.URL, ExpiresAt: time.Unix(session.ExpiresAt, 0).UTC(),
+	}, nil
+}
+
+func (s *Stripe) LookupPaymentIntent(ctx context.Context, id string) (PaymentIntent, error) {
+	if !paymentIntentID.MatchString(id) {
+		return PaymentIntent{}, errors.New("invalid Stripe PaymentIntent id")
+	}
+	var intent struct {
+		ID             string            `json:"id"`
+		Object         string            `json:"object"`
+		Status         string            `json:"status"`
+		AmountReceived int               `json:"amount_received"`
+		Currency       string            `json:"currency"`
+		LiveMode       *bool             `json:"livemode"`
+		Metadata       map[string]string `json:"metadata"`
+	}
+	if err := s.request(ctx, http.MethodGet, "/v1/payment_intents/"+id, "", nil, &intent); err != nil {
+		return PaymentIntent{}, err
+	}
+	if intent.ID != id || intent.Object != "payment_intent" || intent.LiveMode == nil || *intent.LiveMode {
+		return PaymentIntent{}, errors.New("Stripe returned an unexpected sandbox PaymentIntent")
+	}
+	orderID := intent.Metadata[orderMetadataKey]
+	if !strings.HasPrefix(orderID, OrderIDPrefix) {
+		return PaymentIntent{}, nil
+	}
+	return PaymentIntent{
+		OrderID: orderID, AmountCents: intent.AmountReceived, Currency: intent.Currency,
+		Paid: intent.Status == "succeeded",
 	}, nil
 }
 

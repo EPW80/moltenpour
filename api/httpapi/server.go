@@ -72,6 +72,7 @@ func (s *Server) Routes() http.Handler {
 		mux.HandleFunc("POST /api/orders", s.handleCreateOrder)
 		mux.HandleFunc("GET /api/orders", s.handleListOrders)
 		mux.HandleFunc("GET /api/orders/{id}", s.handleGetOrder)
+		mux.HandleFunc("POST /api/stripe/webhook", s.handleStripeWebhook)
 	}
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

@@ -28,7 +28,10 @@ func checkoutServer(t *testing.T, provider payments.Provider) *Server {
 	t.Cleanup(func() { store.Close() })
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	s := New(store, session.New("test-secret", false, log), log, Config{
-		Payments: &CheckoutConfig{Store: store, Provider: provider, MaxTierIndex: 2, PublicOrigin: "https://example.com"},
+		Payments: &CheckoutConfig{
+			Store: store, Provider: provider, MaxTierIndex: 2,
+			PublicOrigin: "https://example.com", WebhookSecret: "whsec_fixture",
+		},
 	})
 	s.now = func() time.Time { return now }
 	return s

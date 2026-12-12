@@ -17,10 +17,11 @@ import (
 )
 
 type CheckoutConfig struct {
-	Store        payments.OrderStore
-	Provider     payments.Provider
-	MaxTierIndex int
-	PublicOrigin string
+	Store         payments.OrderStore
+	Provider      payments.Provider
+	MaxTierIndex  int
+	PublicOrigin  string
+	WebhookSecret string
 }
 
 type checkoutResponse struct {
@@ -81,7 +82,7 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		order, err = cfg.Store.ReserveOrder(ctx, payments.Order{
-			ID: "mpo_" + rand.Text(), OwnerID: ownerID, RequestKey: key,
+			ID: payments.OrderIDPrefix + rand.Text(), OwnerID: ownerID, RequestKey: key,
 			TierIndex: request.TierIndex, AmountCents: amountCents, Currency: "usd",
 			ProductName: name, ReturnOrigin: cfg.PublicOrigin, Provider: cfg.Provider.Name(),
 			CreatedAt: now,

@@ -229,5 +229,8 @@ func (s *sqliteStore) ApplyPaymentEvent(ctx context.Context, event payments.Even
 		event.ID, event.OrderID, event.Type, now.UnixMilli()); err != nil {
 		return false, err
 	}
-	return true, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
 }

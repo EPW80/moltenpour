@@ -59,7 +59,13 @@ func checkoutConfig(getenv func(string) string, mintCeiling int) (*httpapi.Check
 	if err != nil {
 		return nil, err
 	}
-	return &httpapi.CheckoutConfig{Provider: provider, MaxTierIndex: maxTier, PublicOrigin: origin}, nil
+	webhookSecret := getenv("STRIPE_WEBHOOK_SECRET")
+	if !strings.HasPrefix(webhookSecret, "whsec_") || len(webhookSecret) == len("whsec_") {
+		return nil, errors.New("checkout requires STRIPE_WEBHOOK_SECRET")
+	}
+	return &httpapi.CheckoutConfig{
+		Provider: provider, MaxTierIndex: maxTier, PublicOrigin: origin, WebhookSecret: webhookSecret,
+	}, nil
 }
 
 func checkoutOrigin(value string) (string, error) {
