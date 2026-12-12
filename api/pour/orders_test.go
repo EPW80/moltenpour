@@ -147,3 +147,42 @@ func TestPaymentEventCommitsWithOrderTransition(t *testing.T) {
 		t.Fatalf("late completion reopened order: got=%+v err=%v", current, err)
 	}
 }
+
+func TestConcurrentRedemptionClaimsOneLedgerPosition(t *testing.T) {
+	store, err := NewSQLiteStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	order := pendingOrder("order-race", ownerA, "request-key")
+	order.AmountCents = 359
+	if _, err := store.ReserveOrder(ctx, order); err != nil {
+		t.Fatal(err)
+	}
+	event := payments.Event{
+		ID: "evt_race", Provider: "fake", OrderID: order.ID, Type: "checkout.session.completed",
+		AmountCents: order.AmountCents, Currency: order.Currency, Status: payments.Paid,
+	}
+	if _, err := store.ApplyPaymentEvent(ctx, event, when); err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 2)
+	for i := range 2 {
+		go func() {
+			ts := when.Add(-time.Duration(i) * time.Second).UnixMilli()
+			key := MintKey{OwnerID: ownerA, TierIndex: 1, TimestampMs: ts}
+			req := Request{TierIndex: 1, TimestampMs: ts, OrderID: order.ID}
+			_, _, err := store.MintCheckout(ctx, key, req, "fake", when)
+			results <- err
+		}()
+	}
+	first, second := <-results, <-results
+	if !(first == nil && errors.Is(second, ErrPaymentRequired)) &&
+		!(second == nil && errors.Is(first, ErrPaymentRequired)) {
+		t.Fatalf("concurrent results: %v, %v", first, second)
+	}
+	pours, err := store.List(ctx, ownerA)
+	if err != nil || len(pours) != 1 || pours[0].LedgerPosition != 1 || pours[0].AmountCents != 359 {
+		t.Fatalf("paid ledger: %v err=%v", pours, err)
+	}
+}

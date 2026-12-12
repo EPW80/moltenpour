@@ -18,11 +18,8 @@ import (
 
 // Config is what the deployment decides, as opposed to what the ledger decides.
 type Config struct {
-	// MaxTierIndex is the highest tier this deployment will mint.
-	//
-	// Receipt validation is a stub (see handleMint), so every tier above 0 would
-	// otherwise mint for free. A deployment that cannot charge says so here
-	// rather than quietly giving away the paid ones.
+	// MaxTierIndex controls legacy development minting. Checkout uses its own
+	// sales ceiling and requires a matching paid order to mint a paid tier.
 	MaxTierIndex int
 
 	// MintBurst and MintEvery rate-limit POST /api/pours per client address: a
@@ -105,11 +102,14 @@ func (s *Server) Routes() http.Handler {
 	return s.middleware(mux)
 }
 
-// handleConfig tells the client what this deployment will accept, so the tier
-// picker can grey out what it cannot sell instead of letting someone pour for
-// fifteen seconds and receive a 400.
+// handleConfig advertises Checkout separately from the legacy mint ceiling.
 func (s *Server) handleConfig(w http.ResponseWriter, _ *http.Request) {
-	s.writeJSON(w, http.StatusOK, map[string]int{"maxTierIndex": s.cfg.MaxTierIndex})
+	config := map[string]any{"maxTierIndex": s.cfg.MaxTierIndex}
+	if s.cfg.Payments != nil {
+		config["checkoutMaxTierIndex"] = s.cfg.Payments.MaxTierIndex
+		config["checkoutTaxExclusive"] = s.cfg.Payments.TaxCode != "" && s.cfg.Payments.TaxBehavior == "exclusive"
+	}
+	s.writeJSON(w, http.StatusOK, config)
 }
 
 func (s *Server) writeJSON(w http.ResponseWriter, code int, v any) {
@@ -165,31 +165,30 @@ func (s *Server) handleMint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Receipt validation is stubbed. A paid tier would be verified against the
-	// store receipt here, before anything is minted — sigils only mint on a
-	// validated receipt, which is what makes the max-legal-claim exploit cost
-	// real money per attempt.
-	//
-	// Until that exists, the ceiling stands in for it: the check is before
-	// Append, so a rejected tier never takes a ledger position. Advancing the
-	// sequence for a pour that was refused would put a gap in a register whose
-	// whole claim is that it is continuous.
-	if req.TierIndex > s.cfg.MaxTierIndex {
-		s.writeErr(w, http.StatusBadRequest, "that tier is not available")
-		return
-	}
-	if req.TierIndex > 0 {
-		s.logFor(r).Warn("minting a paid tier with receipt validation stubbed", "tierIndex", req.TierIndex)
-	}
-
 	now := s.now()
-	// ownerID comes from the signed cookie, never from the request body — in the
-	// key as much as in the mint, or a client could replay into someone else's.
 	key := pour.MintKey{OwnerID: ownerID, TimestampMs: req.TimestampMs, TierIndex: req.TierIndex}
-	rec, replayed, err := s.store.Append(r.Context(), key, func(position int) (pour.Record, error) {
-		return pour.Mint(req, position, ownerID, now)
-	})
+	var rec pour.Record
+	var replayed bool
+	if s.cfg.Payments != nil {
+		rec, replayed, err = s.cfg.Payments.Store.MintCheckout(r.Context(), key, req, s.cfg.Payments.Provider.Name(), now)
+	} else {
+		if req.TierIndex > s.cfg.MaxTierIndex || req.OrderID != "" {
+			s.writeErr(w, http.StatusBadRequest, "that tier is not available")
+			return
+		}
+		rec, replayed, err = s.store.Append(r.Context(), key, func(position int) (pour.Record, error) {
+			return pour.Mint(req, position, ownerID, now)
+		})
+	}
 	if err != nil {
+		if errors.Is(err, pour.ErrPaymentRequired) {
+			s.writeErrCode(w, http.StatusPaymentRequired, "payment_required", "an unused paid order for this tier is required")
+			return
+		}
+		if errors.Is(err, pour.ErrSampleUsed) {
+			s.writeErrCode(w, http.StatusConflict, "sample_used", "this browser has already sealed its Sample")
+			return
+		}
 		// A lapsed pour is a validation failure the client must distinguish: it
 		// is the one refusal that means start over, not try again.
 		if errors.Is(err, pour.ErrClockSkew) {

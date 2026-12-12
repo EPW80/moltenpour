@@ -7,9 +7,10 @@ import (
 )
 
 const (
-	ProviderOff    = "off"
-	ProviderFake   = "fake"
-	ProviderStripe = "stripe"
+	ProviderOff        = "off"
+	ProviderFake       = "fake"
+	ProviderStripe     = "stripe"
+	ProviderStripeLive = "stripe-live"
 )
 
 var ErrDisabled = errors.New("checkout is disabled")
@@ -25,6 +26,7 @@ type Provider interface {
 type PaymentIntent struct {
 	OrderID     string
 	AmountCents int
+	BaseCents   int
 	Currency    string
 	Paid        bool
 }

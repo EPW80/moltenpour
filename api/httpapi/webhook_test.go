@@ -88,8 +88,8 @@ func TestSignedWebhooksAndMintIsolation(t *testing.T) {
 	expectOrderStatus(t, v, order.Order.ID, payments.Paid)
 
 	mint := fmt.Sprintf(`{"tierIndex":1,"timestampMs":%d,"telemetry":{"holdMs":1}}`, now.UnixMilli())
-	if res := v.do("POST", "/api/pours", mint); res.Code != http.StatusBadRequest {
-		t.Fatalf("a paid sandbox order enabled paid minting: HTTP %d %s", res.Code, res.Body)
+	if res := v.do("POST", "/api/pours", mint); res.Code != http.StatusPaymentRequired {
+		t.Fatalf("paid tier was accepted without its order: HTTP %d %s", res.Code, res.Body)
 	}
 	mint = fmt.Sprintf(`{"tierIndex":0,"timestampMs":%d,"telemetry":{"holdMs":1}}`, now.UnixMilli())
 	if res := v.do("POST", "/api/pours", mint); res.Code != http.StatusCreated {

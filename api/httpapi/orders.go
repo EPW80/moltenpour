@@ -17,11 +17,13 @@ import (
 )
 
 type CheckoutConfig struct {
-	Store         payments.OrderStore
+	Store         pour.PurchaseStore
 	Provider      payments.Provider
 	MaxTierIndex  int
 	PublicOrigin  string
 	WebhookSecret string
+	TaxCode       string
+	TaxBehavior   string
 }
 
 type checkoutResponse struct {
@@ -85,7 +87,7 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 			ID: payments.OrderIDPrefix + rand.Text(), OwnerID: ownerID, RequestKey: key,
 			TierIndex: request.TierIndex, AmountCents: amountCents, Currency: "usd",
 			ProductName: name, ReturnOrigin: cfg.PublicOrigin, Provider: cfg.Provider.Name(),
-			CreatedAt: now,
+			CreatedAt: now, TaxCode: cfg.TaxCode, TaxBehavior: cfg.TaxBehavior,
 		})
 	}
 	if err != nil {
@@ -169,6 +171,15 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 		s.logFor(r).Error("listing orders", "err", err)
 		s.writeErr(w, http.StatusInternalServerError, "could not read orders")
 		return
+	}
+	if before == "" {
+		credits, sampleAvailable, err := s.cfg.Payments.Store.CheckoutBalance(r.Context(), ownerID, s.cfg.Payments.Provider.Name())
+		if err != nil {
+			s.logFor(r).Error("reading checkout balance", "err", err)
+			s.writeErr(w, http.StatusInternalServerError, "could not read checkout balance")
+			return
+		}
+		page.Credits, page.SampleAvailable = credits, &sampleAvailable
 	}
 	s.writeJSON(w, http.StatusOK, page)
 }

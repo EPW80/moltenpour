@@ -219,8 +219,8 @@ docker run --rm -p 8080:8080 -v moltenpour-dev:/data -e MOLTENPOUR_SECRET=local 
 | `MOLTENPOUR_SECRET` | the published dev constant | Signs the owner cookie. Rotating it makes every visitor a new owner with an empty collection — it is not a routine rotation. |
 | `MOLTENPOUR_TRUST_PROXY` | unset | Legacy; prefer `MOLTENPOUR_TRUSTED_PROXIES`, which `fly.toml` uses. Set to `1` only behind a proxy that terminates TLS and sets `X-Forwarded-Proto` itself. Without it the cookie ships without `Secure` behind Fly; with it in front of nothing, a visitor picks their own cookie's flags. |
 | `MOLTENPOUR_TRUSTED_PROXIES` | unset | Comma-separated CIDRs of the proxies whose `X-Forwarded-*` headers are believed. A header is honoured only when the TCP peer is inside one, and the client address is the first `X-Forwarded-For` entry that is not itself a listed proxy. This is the precise form of `MOLTENPOUR_TRUST_PROXY`, which trusts every peer and treats the rightmost entry as the visitor. Every request's access-log line carries `peer` and `clientIp`; the `peer` values on a deployed instance are what to list. The mint rate limit (five pours in a burst, then one every six seconds, per client address) keys on this address. |
-| `MOLTENPOUR_ENV` | unset | Fly sets `production`, which refuses missing/development signing secrets and paid-tier enablement. |
-| `MOLTENPOUR_MAX_TIER` | `0` | Highest tier the deployment will mint. Production refuses values above 0 while receipt validation is a stub; local development can enable them for testing. The picker reads it from `GET /api/config` and shows the rest of the schedule withdrawn. |
+| `MOLTENPOUR_ENV` | unset | Fly sets `production`, which requires a private signing secret and selects Stripe live mode when Checkout is enabled. |
+| `MOLTENPOUR_MAX_TIER` | `0` | Highest tier the deployment will mint. The legacy mint ceiling is 0 in production. Checkout has a separate sales ceiling and paid orders control redemption. |
 | `PORT` | `8787` | Listen port. `-addr` still wins. |
 
 **This must stay one machine.** `Append` assigns the global ledger position
@@ -295,10 +295,9 @@ under a live writer is how a recoverable incident becomes an unrecoverable one.
 
 ## Not done
 
-- **Payments.** The orders API supports sandbox Checkout and signed webhooks.
-  Production offers the free tier and marks paid rows Withdrawn. Receipt
-  redemption and the one-Sample allowance are pending. See the
-  [sandbox setup and monetization roadmap](docs/monetization.md#phase-2--orders-and-a-processor).
+- **Payments.** Checkout and paid-order redemption are available behind
+  deployment settings. The production configuration offers the free tier.
+  See the [Checkout launch procedure](docs/monetization.md#production-checkout).
 - **Accounts.** Ownership is a cookie: clear it and the collection is gone, and
   it does not follow you to another device. Real accounts can adopt these owner
   ids later by claiming them, so nothing minted anonymously is orphaned.

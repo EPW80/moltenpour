@@ -12,7 +12,7 @@
 
 import { TIERS } from "../ceremony/tiers";
 import { RARITIES } from "../sigil/rarity";
-import type { MintRequest, PourPage, PourRecord, ServerConfig } from "./record";
+import type { CheckoutBalance, CheckoutOrder, MintRequest, PourPage, PourRecord, ServerConfig } from "./record";
 
 /**
  * network   the request never got an answer (offline, refused, reset)
@@ -21,7 +21,7 @@ import type { MintRequest, PourPage, PourRecord, ServerConfig } from "./record";
  * server    the server failed; it may succeed on another attempt
  * conflict  the request contradicts what the ledger already holds (409)
  */
-export type ApiErrorCode = "network" | "timeout" | "client" | "server" | "conflict" | "expired";
+export type ApiErrorCode = "network" | "timeout" | "client" | "server" | "conflict" | "expired" | "payment_required" | "sample_used" | "checkout_retry_expired";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -74,6 +74,9 @@ const FALLBACK: Record<ApiErrorCode, string> = {
   server: "The ledger failed to process the request.",
   conflict: "The request conflicts with the ledger.",
   expired: "The pour has lapsed.",
+  payment_required: "An unused paid order is required.",
+  sample_used: "This browser has already sealed its Sample.",
+  checkout_retry_expired: "The checkout attempt has lapsed.",
 };
 
 /** The server's own words and a machine-readable error code, if it sent one. */
@@ -98,7 +101,8 @@ async function failureFor(res: Response): Promise<ApiError> {
   const byStatus: ApiErrorCode =
     res.status === 409 ? "conflict" : res.status >= 500 ? "server" : "client";
   const apiCode: ApiErrorCode =
-    code === "expired" ? "expired" : code === "conflict" ? "conflict" : byStatus;
+    code === "expired" || code === "conflict" || code === "payment_required" ||
+    code === "sample_used" || code === "checkout_retry_expired" ? code : byStatus;
   return new ApiError(apiCode, res.status, message ?? FALLBACK[apiCode]);
 }
 
@@ -243,7 +247,55 @@ export async function getPour(id: string, opts: ApiOptions = {}): Promise<PourRe
 export async function getConfig(opts: ApiOptions = {}): Promise<ServerConfig> {
   const config = await jsonBody(await apiFetch("/api/config", {}, opts));
   if (!isObject(config) || !Number.isInteger(config.maxTierIndex) ||
-      (config.maxTierIndex as number) < 0 || (config.maxTierIndex as number) >= TIERS.length)
+      (config.maxTierIndex as number) < 0 || (config.maxTierIndex as number) >= TIERS.length ||
+      (config.checkoutMaxTierIndex !== undefined &&
+        (!Number.isInteger(config.checkoutMaxTierIndex) || (config.checkoutMaxTierIndex as number) < 0 ||
+         (config.checkoutMaxTierIndex as number) >= TIERS.length)) ||
+      (config.checkoutTaxExclusive !== undefined && typeof config.checkoutTaxExclusive !== "boolean"))
     throw new ApiError("server", 0, "The ledger returned a malformed configuration.");
   return config as ServerConfig;
+}
+
+function checkoutOrder(value: unknown): CheckoutOrder {
+  if (!isObject(value) || typeof value.id !== "string" || !Number.isSafeInteger(value.tierIndex) ||
+      (value.tierIndex as number) <= 0 || (value.tierIndex as number) >= TIERS.length ||
+      !Number.isSafeInteger(value.amountCents) || (value.amountCents as number) <= 0 ||
+      !["pending", "paid", "consumed", "expired", "refunded"].includes(String(value.status))) {
+    throw new ApiError("server", 0, "The ledger returned an invalid order.");
+  }
+  return value as CheckoutOrder;
+}
+
+export async function getCheckoutBalance(): Promise<CheckoutBalance> {
+  const data = await jsonBody(await apiFetch("/api/orders"));
+  if (!isObject(data) || typeof data.sampleAvailable !== "boolean" ||
+      (data.credits !== undefined && !Array.isArray(data.credits))) {
+    throw new ApiError("server", 0, "The ledger returned an invalid checkout balance.");
+  }
+  return { sampleAvailable: data.sampleAvailable, credits: (data.credits ?? []).map(checkoutOrder) };
+}
+
+export async function getCheckoutOrder(id: string): Promise<CheckoutOrder> {
+  return checkoutOrder(await jsonBody(await apiFetch(`/api/orders/${encodeURIComponent(id)}`, {}, { retries: 0 })));
+}
+
+export async function createCheckout(tierIndex: number, key: string): Promise<{ order: CheckoutOrder; checkoutUrl?: string }> {
+  const data = await jsonBody(await apiFetch("/api/orders", {
+    method: "POST",
+    headers: { "content-type": "application/json", "Idempotency-Key": key },
+    body: JSON.stringify({ tierIndex }),
+  }));
+  if (!isObject(data) || (data.checkoutUrl !== undefined && typeof data.checkoutUrl !== "string")) {
+    throw new ApiError("server", 0, "The ledger returned an invalid checkout response.");
+  }
+  const order = checkoutOrder(data.order);
+  if (order.tierIndex !== tierIndex) throw new ApiError("server", 0, "The ledger returned a different tier.");
+  if (typeof data.checkoutUrl === "string") {
+    const target = URL.canParse(data.checkoutUrl) ? new URL(data.checkoutUrl) : null;
+    if (target?.origin !== "https://checkout.stripe.com" || target.username || target.password) {
+      throw new ApiError("server", 0, "The ledger returned an invalid checkout destination.");
+    }
+    return { order, checkoutUrl: target.href };
+  }
+  return { order };
 }

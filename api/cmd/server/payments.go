@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -11,6 +12,8 @@ import (
 	"moltenpour/api/payments"
 	"moltenpour/api/pour"
 )
+
+var stripeTaxCode = regexp.MustCompile(`^txcd_[0-9]{8}$`)
 
 func checkoutConfig(getenv func(string) string, mintCeiling int) (*httpapi.CheckoutConfig, error) {
 	mode := getenv("MOLTENPOUR_PAYMENTS_PROVIDER")
@@ -25,18 +28,23 @@ func checkoutConfig(getenv func(string) string, mintCeiling int) (*httpapi.Check
 			return nil, errors.New("MOLTENPOUR_CHECKOUT_MAX_TIER is outside the tier schedule")
 		}
 	}
-	if mode != payments.ProviderOff && getenv("MOLTENPOUR_ENV") == "production" {
-		return nil, errors.New("production checkout must stay off until minting supports receipts")
-	}
+	live := getenv("MOLTENPOUR_ENV") == "production"
 	var provider payments.Provider
 	switch mode {
 	case payments.ProviderOff:
 		provider = payments.Off{}
 	case payments.ProviderFake:
+		if live {
+			return nil, errors.New("the fake payment provider is limited to development")
+		}
 		provider = payments.Fake{}
 	case payments.ProviderStripe:
 		var err error
-		provider, err = payments.NewStripe(getenv("STRIPE_SECRET_KEY"))
+		if live {
+			provider, err = payments.NewLiveStripe(getenv("STRIPE_SECRET_KEY"))
+		} else {
+			provider, err = payments.NewStripe(getenv("STRIPE_SECRET_KEY"))
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -50,7 +58,7 @@ func checkoutConfig(getenv func(string) string, mintCeiling int) (*httpapi.Check
 		return nil, nil
 	}
 	if mintCeiling > 0 {
-		return nil, errors.New("checkout requires MOLTENPOUR_MAX_TIER=0 until minting supports receipts")
+		return nil, errors.New("checkout controls paid tiers separately. Set MOLTENPOUR_MAX_TIER=0")
 	}
 	if !privateOwnerSecret(getenv("MOLTENPOUR_SECRET")) {
 		return nil, errors.New("checkout requires a private MOLTENPOUR_SECRET")
@@ -59,12 +67,23 @@ func checkoutConfig(getenv func(string) string, mintCeiling int) (*httpapi.Check
 	if err != nil {
 		return nil, err
 	}
+	if live && !strings.HasPrefix(origin, "https://") {
+		return nil, errors.New("live checkout requires an HTTPS MOLTENPOUR_PUBLIC_ORIGIN")
+	}
 	webhookSecret := getenv("STRIPE_WEBHOOK_SECRET")
 	if !strings.HasPrefix(webhookSecret, "whsec_") || len(webhookSecret) == len("whsec_") {
 		return nil, errors.New("checkout requires STRIPE_WEBHOOK_SECRET")
 	}
+	taxCode, taxBehavior := getenv("STRIPE_TAX_CODE"), getenv("STRIPE_TAX_BEHAVIOR")
+	if live && maxTier > 0 && taxCode == "" {
+		return nil, errors.New("live checkout requires the confirmed Stripe Tax product code")
+	}
+	if taxCode != "" && (!stripeTaxCode.MatchString(taxCode) || (taxBehavior != "inclusive" && taxBehavior != "exclusive")) {
+		return nil, errors.New("Stripe Tax requires a product code and inclusive or exclusive pricing")
+	}
 	return &httpapi.CheckoutConfig{
 		Provider: provider, MaxTierIndex: maxTier, PublicOrigin: origin, WebhookSecret: webhookSecret,
+		TaxCode: taxCode, TaxBehavior: taxBehavior,
 	}, nil
 }
 

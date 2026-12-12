@@ -18,6 +18,7 @@
 
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { TIERS } from './ceremony/tiers';
 import { PourScreen, type Phase } from './ceremony/PourScreen';
 import { APP_GROUND, COLOR, COLUMN_RULE, FONT, RARITY_PRESENTATION, RADIUS } from './design/tokens';
 import { useIsWide } from './design/viewport';
@@ -25,8 +26,10 @@ import { readSettledDraft, writeSettledDraft } from './pour/settledDraft';
 import { Intro, introInitial } from './intro/Intro';
 import { ErrorBoundary } from './ErrorBoundary';
 import type { Rarity } from './sigil/rarity';
-import { ApiError, getConfig, listPourPage, mintPour } from './pour/api';
-import type { CollectionSummary, MintRequest, PourRecord } from './pour/record';
+import { ApiError, createCheckout, getCheckoutBalance, getCheckoutOrder, getConfig, listPourPage, mintPour } from './pour/api';
+import type { CheckoutBalance, CollectionSummary, MintRequest, PourRecord } from './pour/record';
+
+import { checkoutKey, clearCheckoutKey, clearCheckoutReturn, readCheckoutReturn } from './pour/checkout';
 
 import './certificate/fonts/bodoni.css';
 import './certificate/print.css';
@@ -70,6 +73,8 @@ function mintNotice(e: unknown): string {
       return 'The ledger could not be reached. The pour has been kept; seal it again.';
     if (e.code === 'expired')
       return 'This pour has lapsed and can no longer be sealed. Begin again.';
+    if (e.code === 'payment_required' || e.code === 'sample_used')
+      return e.message;
     if (e.code === 'conflict')
       return `The ledger already holds a different record for this pour. ${e.message}`;
     return `The record could not be sealed. ${e.message}`;
@@ -105,6 +110,13 @@ export function App() {
 
   const [tierIndex, setTierIndex] = useState(0);
   const [maxTierIndex, setMaxTierIndex] = useState(0);
+  const [checkoutCeiling, setCheckoutCeiling] = useState<number>();
+  const [checkoutTaxExclusive, setCheckoutTaxExclusive] = useState(false);
+  const [balance, setBalance] = useState<CheckoutBalance>();
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const checkoutPending = useRef(false);
+  const [checkoutReturn, setCheckoutReturn] = useState(readCheckoutReturn);
+  const checkoutActive = checkoutCeiling !== undefined;
   const [configState, setConfigState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [collectionState, setCollectionState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [collectionNotice, setCollectionNotice] = useState<string | null>(null);
@@ -114,6 +126,8 @@ export function App() {
   const [draftGeneration, setDraftGeneration] = useState(0);
   const [phase, setPhase] = useState<Phase>(recoveredDraft ? 'settled' : 'idle');
   const [rarity, setRarity] = useState<Rarity>('Common');
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
 
   const wide = useIsWide();
   const sealTimer = useRef<number | null>(null);
@@ -143,17 +157,96 @@ export function App() {
     const sequence = ++configSequence.current;
     setConfigState('loading');
     try {
-      const { maxTierIndex: max } = await getConfig();
+      const { maxTierIndex: max, checkoutMaxTierIndex: ceiling, checkoutTaxExclusive: taxExclusive } = await getConfig();
+      const currentBalance = ceiling === undefined ? undefined : await getCheckoutBalance();
       if (sequence !== configSequence.current) return;
       setMaxTierIndex(max);
-      setTierIndex((current) => Math.min(current, max));
+      setCheckoutCeiling(ceiling);
+      setCheckoutTaxExclusive(taxExclusive === true);
+      setBalance(currentBalance);
+      setTierIndex((selected) => selected <= (ceiling ?? max) ||
+        currentBalance?.credits.some((order) => order.tierIndex === selected) ? selected : 0);
       setConfigState('ready');
     } catch {
       if (sequence === configSequence.current) setConfigState('error');
     }
   }, []);
 
-  useEffect(() => { void refresh(); void loadConfig(); }, [refresh, loadConfig]);
+  useEffect(() => {
+    let active = true;
+    void loadConfig().then(() => { if (active) void refresh(); });
+    return () => { active = false; };
+  }, [refresh, loadConfig]);
+
+  const refreshBalance = useCallback(async () => {
+    try { setBalance(await getCheckoutBalance()); }
+    catch { setNotice('The order balance could not be checked. Reload to refresh it.'); }
+  }, []);
+
+  useEffect(() => {
+    if (!checkoutActive || !checkoutReturn) return;
+    clearCheckoutReturn();
+    const { id, cancelled } = checkoutReturn;
+    let stopped = false;
+    let timer: number | undefined;
+    const poll = async (attempt: number) => {
+      try {
+        const order = await getCheckoutOrder(id);
+        if (stopped) return;
+        if (order.status === 'paid') {
+          clearCheckoutKey(order.tierIndex);
+          if (phaseRef.current === 'idle') setTierIndex(order.tierIndex);
+          setNotice('Payment confirmed. Hold the vessel to use your paid order.');
+          setCheckoutReturn(null);
+          void refreshBalance();
+        } else if (order.status === 'pending' && !cancelled && attempt < 20) {
+          if (phaseRef.current === 'idle') setTierIndex(order.tierIndex);
+          setNotice('Waiting for Stripe to confirm payment…');
+          timer = window.setTimeout(() => void poll(attempt + 1), 1500);
+        } else {
+          if (order.status !== 'pending') clearCheckoutKey(order.tierIndex);
+          setNotice(cancelled ? 'Checkout was cancelled. You can resume it from the tier schedule.' :
+            order.status === 'pending' ? 'Payment is still pending. Reload to check for your order.' :
+              `This order is ${order.status}.`);
+          setCheckoutReturn(null);
+        }
+      } catch {
+        if (!stopped) {
+          setNotice('This browser could not read the order. Reload to check your order balance.');
+          setCheckoutReturn(null);
+        }
+      }
+    };
+    void poll(0);
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }, [checkoutActive, checkoutReturn, refreshBalance]);
+
+  const openCheckout = useCallback(async (tier: number) => {
+    if (checkoutPending.current || checkoutReturn || checkoutCeiling === undefined || tier > checkoutCeiling) return;
+    checkoutPending.current = true;
+    setCheckoutBusy(true);
+    setNotice(null);
+    try {
+      const { order, checkoutUrl } = await createCheckout(tier, checkoutKey(tier));
+      if (checkoutUrl) {
+        window.location.assign(checkoutUrl);
+      } else if (order.status === 'paid') {
+        clearCheckoutKey(tier);
+        await refreshBalance();
+        setNotice('Payment confirmed. Hold the vessel to use your paid order.');
+      } else {
+        if (order.status !== 'pending') clearCheckoutKey(tier);
+        setNotice(order.status === 'pending' ? 'Payment is pending. Reload to check your order.' :
+          `The previous order is ${order.status}. Select Checkout to start a new order.`);
+      }
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'checkout_retry_expired') clearCheckoutKey(tier);
+      setNotice(e instanceof ApiError ? e.message : 'Checkout could not be opened. Try again.');
+    } finally {
+      checkoutPending.current = false;
+      setCheckoutBusy(false);
+    }
+  }, [checkoutCeiling, checkoutReturn, refreshBalance]);
 
   useEffect(() => () => {
     if (sealTimer.current !== null) window.clearTimeout(sealTimer.current);
@@ -186,24 +279,33 @@ export function App() {
         setView('certificate');
         clearDraft();
         void refresh();
+        if (checkoutActive) void refreshBalance();
       } catch (e) {
         await held;
         setNotice(mintNotice(e));
         // A lapsed pour cannot be resealed: the server's settle window has
         // closed over its start time. Clear the retained draft so the schedule
         // returns to idle instead of offering a seal that can never succeed.
-        if (e instanceof ApiError && e.code === 'expired') {
+        if (e instanceof ApiError && ['expired', 'payment_required', 'sample_used'].includes(e.code)) {
           clearDraft();
+          if (checkoutActive) void refreshBalance();
         }
       } finally {
         mintPending.current = false;
         setSealing(false);
       }
     })();
-  }, [clearDraft, refresh]);
+  }, [checkoutActive, clearDraft, refresh, refreshBalance]);
 
   const { accent } = RARITY_PRESENTATION[rarity];
   const poured = phase !== 'idle';
+  const credit = balance?.credits.find((order) => order.tierIndex === tierIndex);
+  const canPour = !checkoutActive || (tierIndex === 0 ? balance?.sampleAvailable === true : credit !== undefined);
+  const canBuy = checkoutActive && !credit && tierIndex > 0 && tierIndex <= checkoutCeiling;
+  const tierOptions = TIERS.filter((tier) => tier.index <= (checkoutCeiling ?? maxTierIndex) ||
+    balance?.credits.some((order) => order.tierIndex === tier.index)).map((tier) => tier.index);
+  const checkoutNotice = checkoutActive && !poured && tierIndex === 0 && balance?.sampleAvailable === false
+    ? 'This browser has already sealed its Sample.' : null;
 
   const footerHint =
     view !== 'ceremony'
@@ -364,12 +466,18 @@ export function App() {
                 enabled={configState === 'ready' && !introVisible}
                 tierIndex={tierIndex}
                 onTierIndex={setTierIndex}
-                maxTierIndex={maxTierIndex}
+                tierOptions={tierOptions}
+                canPour={canPour}
+                orderId={credit?.id}
+                paidAmountCents={credit?.amountCents}
+                onCheckout={canBuy ? () => void openCheckout(tierIndex) : undefined}
+                checkoutBusy={checkoutBusy || checkoutReturn !== null}
+                taxExclusive={checkoutTaxExclusive}
                 phase={phase}
                 onPhase={setPhase}
                 rarity={rarity}
                 onRarity={setRarity}
-                notice={notice}
+                notice={notice ?? checkoutNotice}
                 onNotice={setNotice}
                 sealing={sealing}
                 wide={wide}

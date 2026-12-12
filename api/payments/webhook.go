@@ -15,7 +15,7 @@ import (
 var paymentIntentID = regexp.MustCompile(`^pi_[A-Za-z0-9_]{1,128}$`)
 
 // VerifyWebhook verifies the exact request body and extracts a supported
-// sandbox event. An empty event signals a valid delivery with no order effect.
+// event in the configured Stripe mode. An empty event signals a valid delivery with no order effect.
 func VerifyWebhook(raw []byte, header, secret, provider string, now time.Time) (Event, error) {
 	if !validSignature(raw, header, secret, now) {
 		return Event{}, errors.New("invalid webhook signature")
@@ -29,12 +29,12 @@ func VerifyWebhook(raw []byte, header, secret, provider string, now time.Time) (
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(raw, &envelope); err != nil || envelope.ID == "" || envelope.Type == "" ||
-		envelope.LiveMode == nil || *envelope.LiveMode {
-		return Event{}, errors.New("expected a sandbox webhook event")
+		envelope.LiveMode == nil || *envelope.LiveMode != (provider == ProviderStripeLive) {
+		return Event{}, errors.New("webhook event does not match the configured payment mode")
 	}
 	event := Event{ID: envelope.ID, Type: envelope.Type, Provider: provider}
 	switch envelope.Type {
-	case "checkout.session.completed", "checkout.session.expired":
+	case "checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.expired":
 		return checkoutEvent(event, envelope.Data.Object)
 	case "refund.created", "refund.updated":
 		return refundEvent(event, envelope.Data.Object)
@@ -92,6 +92,7 @@ func checkoutEvent(e Event, raw json.RawMessage) (Event, error) {
 		PaymentStatus     string `json:"payment_status"`
 		Mode              string `json:"mode"`
 		AmountTotal       int    `json:"amount_total"`
+		AmountSubtotal    int    `json:"amount_subtotal"`
 		Currency          string `json:"currency"`
 		LiveMode          *bool  `json:"livemode"`
 	}
@@ -101,21 +102,23 @@ func checkoutEvent(e Event, raw json.RawMessage) (Event, error) {
 	if !strings.HasPrefix(session.ClientReferenceID, OrderIDPrefix) {
 		return Event{}, nil
 	}
-	if session.ID == "" || (e.Provider == ProviderStripe && !strings.HasPrefix(session.ID, "cs_test_")) ||
-		session.LiveMode == nil || *session.LiveMode || session.Mode != "payment" ||
+	live := e.Provider == ProviderStripeLive
+	if session.ID == "" || (e.Provider != ProviderFake && !strings.HasPrefix(session.ID, stripeSessionPrefix(live))) ||
+		session.LiveMode == nil || *session.LiveMode != live || session.Mode != "payment" ||
 		session.AmountTotal <= 0 || session.Currency == "" {
-		return Event{}, errors.New("invalid sandbox Checkout session")
+		return Event{}, errors.New("invalid Checkout session")
 	}
 
 	e.OrderID = session.ClientReferenceID
 	e.CheckoutSessionID = session.ID
 	e.AmountCents = session.AmountTotal
+	e.SubtotalCents = session.AmountSubtotal
 	e.Currency = session.Currency
 	if e.Type == "checkout.session.expired" && session.Status == "expired" && session.PaymentStatus == "unpaid" {
 		e.Status = Expired
 		return e, nil
 	}
-	if e.Type == "checkout.session.completed" && session.Status == "complete" {
+	if (e.Type == "checkout.session.completed" || e.Type == "checkout.session.async_payment_succeeded") && session.Status == "complete" {
 		if session.PaymentStatus != "paid" {
 			return Event{}, nil
 		}
