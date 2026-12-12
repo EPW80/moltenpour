@@ -210,6 +210,12 @@ export function PourScreen({
   const closeStream = useCallback(() => {
     if (!pouringRef.current) return;
     pouringRef.current = false;
+    // A press can end before the rig has integrated its first frame.
+    if (rigRef.current.holdMs === 0) {
+      startedAtRef.current = null;
+      liveRef.current.onPhase("idle");
+      return;
+    }
     liveRef.current.onPhase("settling");
     wakeRef.current();
   }, []);
