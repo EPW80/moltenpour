@@ -295,13 +295,10 @@ under a live writer is how a recoverable incident becomes an unrecoverable one.
 
 ## Not done
 
-- **Payments.** Receipt validation is a stub, so nothing charges for a tier.
-  Deployments therefore run with `MOLTENPOUR_MAX_TIER=0` and offer the free tier
-  alone; the paid rows stay on the schedule marked Withdrawn, because a register
-  keeps the lines it has ruled out. The price schedule, the unit economics and
-  the order/receipt design are in [docs/monetization.md](docs/monetization.md).
-  The free tier is also unlimited today; charging requires capping it at one
-  pour per owner, or the sample remains a perfect substitute for the entry tier.
+- **Payments.** The orders API supports sandbox Checkout and signed webhooks.
+  Production offers the free tier and marks paid rows Withdrawn. Receipt
+  redemption and the one-Sample allowance are pending. See the
+  [sandbox setup and monetization roadmap](docs/monetization.md#phase-2--orders-and-a-processor).
 - **Accounts.** Ownership is a cookie: clear it and the collection is gone, and
   it does not follow you to another device. Real accounts can adopt these owner
   ids later by claiming them, so nothing minted anonymously is orphaned.

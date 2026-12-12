@@ -143,8 +143,9 @@ disputes at the entry rung can erase a day of Measure sales.
 
 # What has to be built
 
-Five phases. Only the first two items of phase 1 exist today; nothing else in
-this section is implemented.
+The priced schedule and reach are in place. Phase 2 adds the sandbox orders API.
+The public price schedule in Phase 1 and receipt redemption in Phase 3 are
+still pending.
 
 ## Phase 1 — one price authority
 
@@ -165,30 +166,80 @@ the schedule is on screen before the config answers, and that should stay true.
 
 ## Phase 2 — orders and a processor
 
-- `api/payments/`, a `Provider` interface with three implementations: Stripe,
-  a fake for local development and CI, and `off`.
-- Stripe over `net/http` rather than an SDK. The API has one direct dependency
-  today (`modernc.org/sqlite`); a checkout-session POST, an idempotency key and a
-  webhook HMAC check are about 150 lines, and the tests run offline.
-- Create the session with inline `price_data` and `unit_amount` **from the
-  server's table**, never from the request body. Stripe then holds no second
-  price list that can disagree with the ledger. `client_reference_id` is the
-  order id; the idempotency key is the order id too.
-- New tables, additive like the existing `schema`: `orders` and `stripe_events`
-  (event id primary key, so a redelivered webhook is a no-op).
-- Routes: `POST /api/orders`, `GET /api/orders/{id}`, `GET /api/orders`,
-  `POST /api/stripe/webhook`. The webhook takes no owner cookie and is outside
-  the mint rate limiter.
-- `main.go` refuses to start if a paid tier is for sale while payments are off —
-  the same shape as the existing `MOLTENPOUR_SECRET` refusal.
+The Go API creates one server-priced order and a card-only Stripe Checkout
+Session in USD. SQLite stores the price snapshot, owner, provider IDs, and
+payment status. Stripe receives the order ID as its client reference and
+idempotency key. A verified webhook can move a pending order to paid or expired,
+or record a successful full refund. An event and its state change commit
+together. Redemption and the consumed state arrive in Phase 3.
 
-Order lifecycle:
+| Route | Contract |
+| --- | --- |
+| `GET /api/orders` | Establishes the signed owner cookie and lists up to 50 of that owner's orders, newest first. Send `nextBefore` back as `?before=`. |
+| `POST /api/orders` | Requires the owner cookie, a random version 4 UUID in `Idempotency-Key`, and JSON `{"tierIndex":1}`. Returns the order and, while open, its `checkoutUrl`. |
+| `GET /api/orders/{id}` | Reads an order for the signed owner. Returns 404 for an unknown order or a different owner. |
+| `POST /api/stripe/webhook` | Accepts signed sandbox events independently of the owner cookie and the mint rate limiter. |
 
+A new Checkout returns 201. A replay of the same owner, key, and tier returns 200
+with the existing order. Keep the key after a network or provider failure. The
+server reuses the frozen request for up to one hour if the session was never
+saved. Changing the tier with an existing key returns 409. Use the same browser
+or cookie jar when reading the order. The Checkout redirect carries the order ID
+for the future ceremony UI. Payment status comes from the webhook.
+
+### Run a sandbox check
+
+Use a separate Stripe sandbox and SQLite file. The public Fly application keeps
+payments off and the mint ceiling at 0. Run the app at the same origin as the
+orders API. For local testing, build the frontend and start the Stripe listener
+in a separate terminal using sandbox credentials.
+
+```sh
+stripe listen --latest \
+  --events checkout.session.completed,checkout.session.expired,refund.created,refund.updated \
+  --forward-to http://127.0.0.1:8787/api/stripe/webhook
 ```
-pending → paid → consumed
-             ↘ refunded        (before consumption only)
-pending → expired             (checkout abandoned)
+
+Set `STRIPE_SECRET_KEY` to the sandbox API key and `STRIPE_WEBHOOK_SECRET` to the
+listener's signing secret in the server environment. For a registered sandbox
+endpoint, use snapshot events at API version `2026-11-18.endive`. A restricted
+key needs Checkout Sessions write access and PaymentIntents read access.
+
+```sh
+npm run build
+MOLTENPOUR_PAYMENTS_PROVIDER=stripe \
+MOLTENPOUR_CHECKOUT_MAX_TIER=2 \
+MOLTENPOUR_MAX_TIER=0 \
+MOLTENPOUR_PUBLIC_ORIGIN=http://127.0.0.1:8787 \
+MOLTENPOUR_SECRET="$(openssl rand -hex 32)" \
+go run ./api/cmd/server -addr 127.0.0.1:8787 -db ./sandbox.db -static dist
 ```
+
+Reuse the owner signing secret across sandbox restarts to preserve access to
+test orders. Sandbox settings are explicit. Provider `off` and checkout ceiling
+0 are the defaults. Provider `fake` returns deterministic URLs for offline tests.
+To pause new sessions while allowing existing sessions and webhook deliveries,
+keep the configured provider and set `MOLTENPOUR_CHECKOUT_MAX_TIER=0`.
+
+Create a Measure (index 1) with a cookie jar and a new request key.
+
+```sh
+cookie_jar=$(mktemp)
+curl -fsS -c "$cookie_jar" http://127.0.0.1:8787/api/orders
+request_key=$(python3 -c 'import uuid; print(uuid.uuid4())')
+curl -fsS -b "$cookie_jar" -H "Idempotency-Key: $request_key" \
+  -H 'Content-Type: application/json' -d '{"tierIndex":1}' \
+  http://127.0.0.1:8787/api/orders
+```
+
+Repeat with a new key and index 2 for Draught. Open each checkout URL and
+complete it with a Stripe test card in a sandbox you can access from the Stripe
+Dashboard. Check for `paid` through the owner API. In Stripe, expire a separate
+unpaid session and fully refund a paid PaymentIntent. The statuses should become
+`expired` and `refunded`. Retry a create with the original request key and
+confirm it returns the same order. Partial refunds are logged for review and
+leave the order status alone. See the [Stripe test cards](https://docs.stripe.com/testing)
+and [webhook testing guide](https://docs.stripe.com/webhooks#test-your-handler).
 
 ## Phase 3 — receipts at mint
 

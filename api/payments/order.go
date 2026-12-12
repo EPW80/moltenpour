@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+const OrderIDPrefix = "mpo_"
+
 type Status string
 
 const (

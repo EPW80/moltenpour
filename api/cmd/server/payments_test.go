@@ -20,6 +20,10 @@ func TestCheckoutConfigSeparatesSandboxFromMinting(t *testing.T) {
 	env["STRIPE_SECRET_KEY"] = "sk_test_fixture"
 	env["MOLTENPOUR_SECRET"] = "private-fixture"
 	env["MOLTENPOUR_PUBLIC_ORIGIN"] = "http://localhost:8787/"
+	if _, err := checkoutConfig(getenv, 0); err == nil {
+		t.Fatal("accepted checkout without a signing secret")
+	}
+	env["STRIPE_WEBHOOK_SECRET"] = "whsec_fixture"
 	if cfg, err := checkoutConfig(getenv, 0); err != nil || cfg.Provider.Name() != payments.ProviderStripe ||
 		cfg.MaxTierIndex != 2 || cfg.PublicOrigin != "http://localhost:8787" {
 		t.Fatalf("sandbox: cfg=%+v err=%v", cfg, err)
