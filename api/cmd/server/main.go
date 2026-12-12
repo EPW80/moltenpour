@@ -53,6 +53,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	checkout, err := checkoutConfig(os.Getenv, maxTier)
+	if err != nil {
+		log.Error("unsafe checkout configuration", "err", err)
+		os.Exit(1)
+	}
+
 	// Behind a TLS-terminating proxy the owner cookie needs X-Forwarded-Proto to
 	// know it should be Secure. Opt in, because the header is forgeable anywhere
 	// a proxy is not overwriting it.
@@ -100,6 +106,11 @@ func main() {
 		StaticDir:    *staticDir,
 		MintBurst:    5,
 		MintEvery:    6 * time.Second,
+		Payments:     checkout,
+	}
+	if checkout != nil {
+		checkout.Store = store
+		log.Info("sandbox checkout configured", "provider", checkout.Provider.Name(), "maxTierIndex", checkout.MaxTierIndex)
 	}
 	if cfg.StaticDir != "" {
 		log.Info("serving the app", "dir", cfg.StaticDir)
@@ -192,13 +203,17 @@ func validateProduction(environment, secret string, maxTier int) error {
 	if environment != "production" {
 		return nil
 	}
-	if secret == "" || secret == "moltenpour-development-secret-do-not-use-in-production" {
+	if !privateOwnerSecret(secret) {
 		return fmt.Errorf("production requires a private MOLTENPOUR_SECRET")
 	}
 	if maxTier > 0 {
 		return fmt.Errorf("production paid tiers require receipt validation; set MOLTENPOUR_MAX_TIER=0")
 	}
 	return nil
+}
+
+func privateOwnerSecret(secret string) bool {
+	return strings.TrimSpace(secret) != "" && secret != "moltenpour-development-secret-do-not-use-in-production"
 }
 
 // runOneShot carries out a single -backup, -verify-backup, or -audit operation
