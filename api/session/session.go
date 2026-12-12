@@ -114,6 +114,15 @@ func newID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
+// ExistingOwnerID reads a signed owner cookie without issuing a new one.
+func (m *Manager) ExistingOwnerID(r *http.Request) string {
+	c, err := r.Cookie(cookieName)
+	if err != nil {
+		return ""
+	}
+	return m.parse(c.Value)
+}
+
 // OwnerID returns the visitor's owner id, minting and setting one when the
 // request arrives without a valid cookie.
 //
@@ -121,10 +130,8 @@ func newID() (string, error) {
 // silently becomes a new owner with an empty collection. There is nothing to
 // tell them — they were never anyone in the first place.
 func (m *Manager) OwnerID(w http.ResponseWriter, r *http.Request) (string, error) {
-	if c, err := r.Cookie(cookieName); err == nil {
-		if id := m.parse(c.Value); id != "" {
-			return id, nil
-		}
+	if id := m.ExistingOwnerID(r); id != "" {
+		return id, nil
 	}
 
 	id, err := newID()

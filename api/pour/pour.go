@@ -76,6 +76,16 @@ var amountCents = [6]int{0, 299, 1299, 2999, 5999, 14900}
 // itself lower — see the tier ceiling in httpapi — but never higher.
 const MaxTierIndex = len(amountCents) - 1
 
+var tierNames = [len(amountCents)]string{"Sample", "Measure", "Draught", "Vessel", "Crucible", "Full Pour"}
+
+// TierPrice returns the ledger's price and the label shown at Checkout.
+func TierPrice(tierIndex int) (name string, cents int, ok bool) {
+	if tierIndex < 0 || tierIndex > MaxTierIndex {
+		return "", 0, false
+	}
+	return tierNames[tierIndex], amountCents[tierIndex], true
+}
+
 // Each landed droplet is this much metal. The certificate prints the total as
 // MASS RENDERED IRRECOVERABLE.
 const massPerDropletG = 3.79

@@ -35,6 +35,8 @@ type Config struct {
 	// StaticDir is the built SPA. Empty serves the API alone, which is what the
 	// Vite dev proxy expects.
 	StaticDir string
+
+	Payments *CheckoutConfig
 }
 
 type Server struct {
@@ -45,13 +47,17 @@ type Server struct {
 	now      func() time.Time
 
 	// mintLimit is nil when the deployment has not asked for a rate limit.
-	mintLimit *limiter
+	mintLimit  *limiter
+	orderLimit *limiter
 }
 
 func New(store pour.Store, sessions *session.Manager, log *slog.Logger, cfg Config) *Server {
 	s := &Server{store: store, sessions: sessions, log: log, cfg: cfg, now: time.Now}
 	if cfg.MintBurst > 0 && cfg.MintEvery > 0 {
 		s.mintLimit = newLimiter(cfg.MintBurst, cfg.MintEvery)
+	}
+	if cfg.Payments != nil {
+		s.orderLimit = newLimiter(5, 6*time.Second)
 	}
 	return s
 }
@@ -62,6 +68,11 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/pours", s.handleList)
 	mux.HandleFunc("GET /api/pours/{id}", s.handleGet)
 	mux.HandleFunc("GET /api/config", s.handleConfig)
+	if s.cfg.Payments != nil {
+		mux.HandleFunc("POST /api/orders", s.handleCreateOrder)
+		mux.HandleFunc("GET /api/orders", s.handleListOrders)
+		mux.HandleFunc("GET /api/orders/{id}", s.handleGetOrder)
+	}
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
