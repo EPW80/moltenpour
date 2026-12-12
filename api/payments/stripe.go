@@ -90,6 +90,8 @@ func (s *Stripe) CreateCheckout(ctx context.Context, o Order) (CheckoutSession, 
 		"payment_intent_data[metadata][" + orderMetadataKey + "]": {o.ID},
 	}
 	if s.live {
+		// Use standard Checkout so MoltenPour keeps its Stripe Tax and card settings.
+		form.Set("managed_payments[enabled]", "false")
 		form.Set("integration_identifier", "moltenpour-gnwyucjp")
 		form.Set("payment_intent_data[metadata]["+orderBaseKey+"]", strconv.Itoa(o.AmountCents))
 		form.Set("custom_text[submit][message]", "This purchase adds one pour to this browser. Keep this browser's site data to use it.")

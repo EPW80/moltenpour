@@ -68,6 +68,7 @@ func TestLiveStripeCheckoutUsesFrozenExclusiveTaxSettings(t *testing.T) {
 		}
 		for name, want := range map[string]string{
 			"automatic_tax[enabled]":                               "true",
+			"managed_payments[enabled]":                            "false",
 			"line_items[0][price_data][tax_behavior]":              "exclusive",
 			"line_items[0][price_data][product_data][tax_code]":    "txcd_10505001",
 			"payment_intent_data[metadata][moltenpour_base_cents]": "299",
