@@ -231,7 +231,38 @@ func (s *sqliteStore) Get(ctx context.Context, id, ownerID string) (Record, erro
 }
 
 func (s *sqliteStore) List(ctx context.Context, ownerID string) ([]Record, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+selectColumns+` WHERE owner_id = ? ORDER BY ledger_position DESC`, ownerID)
+	return scanRecords(s.db.QueryContext(ctx, `SELECT `+selectColumns+` WHERE owner_id = ? ORDER BY ledger_position DESC`, ownerID))
+}
+
+func (s *sqliteStore) ListPage(ctx context.Context, ownerID string, before, limit int) (Page, error) {
+	if before > 0 {
+		records, err := scanRecords(s.db.QueryContext(ctx, `SELECT `+selectColumns+` WHERE owner_id = ? AND ledger_position < ? ORDER BY ledger_position DESC LIMIT ?`, ownerID, before, limit+1))
+		if err != nil {
+			return Page{}, err
+		}
+		return makePage(records, limit, nil), nil
+	}
+	// The summary and first page describe the same ledger snapshot.
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return Page{}, err
+	}
+	defer tx.Rollback()
+	records, err := scanRecords(tx.QueryContext(ctx, `SELECT `+selectColumns+` WHERE owner_id = ? ORDER BY ledger_position DESC LIMIT ?`, ownerID, limit+1))
+	if err != nil {
+		return Page{}, err
+	}
+	var summary CollectionSummary
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(amount_cents), 0) FROM pours WHERE owner_id = ?`, ownerID).Scan(&summary.Count, &summary.TotalCents); err != nil {
+		return Page{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Page{}, err
+	}
+	return makePage(records, limit, &summary), nil
+}
+
+func scanRecords(rows *sql.Rows, err error) ([]Record, error) {
 	if err != nil {
 		return nil, err
 	}

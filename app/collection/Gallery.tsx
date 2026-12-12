@@ -9,8 +9,6 @@
  * same stored seed, so the tile and the sheet cannot disagree.
  */
 
-import { useState } from "react";
-
 import { CARD_BORDER, COLOR, FONT, RARITY_PRESENTATION, RADIUS } from "../design/tokens";
 import { SigilSvg } from "../sigil/SigilSvg";
 import { formatConsideration, formatUSD } from "../ceremony/tiers";
@@ -20,6 +18,8 @@ type Props = {
   state: 'loading' | 'ready' | 'error';
   notice: string | null;
   onRetry: () => void;
+  onLoadMore?: () => void;
+  totalCents?: number;
   pours: PourRecord[];
   /** The sheet currently open, if any. The only tile that is marked. */
   current: PourRecord | null;
@@ -27,15 +27,7 @@ type Props = {
   onSelect: (pour: PourRecord) => void;
 };
 
-/** How many tiles mount at once; the rest stay behind "Show more". */
-const GALLERY_PAGE = 60;
-
-export function Gallery({ state, notice, onRetry, pours, current, wide, onSelect }: Props) {
-  const totalCents = pours.reduce((sum, p) => sum + p.amountCents, 0);
-  // The API returns every pour; mounting every sigil at once is unbounded work
-  // for a collection that grows forever. Render a window and ask for the rest.
-  const [limit, setLimit] = useState(GALLERY_PAGE);
-
+export function Gallery({ state, notice, onRetry, onLoadMore, totalCents, pours, current, wide, onSelect }: Props) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <div
@@ -55,9 +47,11 @@ export function Gallery({ state, notice, onRetry, pours, current, wide, onSelect
       >
         <span>Disbursements on record</span>
         {/* A sum, not a price: an empty register reads USD 0.00, never "Free". */}
-        <span style={{ fontVariantNumeric: "tabular-nums" }}>
-          {formatUSD(totalCents)} rendered irrecoverable
-        </span>
+        {totalCents !== undefined && (
+          <span style={{ fontVariantNumeric: "tabular-nums" }}>
+            {formatUSD(totalCents)} rendered irrecoverable
+          </span>
+        )}
       </div>
 
       <p>Your collection belongs to this browser. Clearing its cookies loses access.</p>
@@ -124,7 +118,7 @@ export function Gallery({ state, notice, onRetry, pours, current, wide, onSelect
             gap: "clamp(14px, 1.6vw, 22px)",
           }}
         >
-          {pours.slice(0, limit).map((p, i) => {
+          {pours.map((p, i) => {
             const presentation =
               RARITY_PRESENTATION[p.rarity] ?? RARITY_PRESENTATION.Common;
             // The sheet being viewed carries its own accent. That is the only
@@ -235,10 +229,11 @@ export function Gallery({ state, notice, onRetry, pours, current, wide, onSelect
           })}
         </ul>
       )}
-      {pours.length > limit && (
+      {onLoadMore && (
         <button
           type="button"
-          onClick={() => setLimit((limit) => limit + GALLERY_PAGE)}
+          onClick={onLoadMore}
+          disabled={state !== 'ready'}
           style={{
             alignSelf: "center",
             padding: "12px 18px",
@@ -253,7 +248,7 @@ export function Gallery({ state, notice, onRetry, pours, current, wide, onSelect
             cursor: "pointer",
           }}
         >
-          Show {Math.min(GALLERY_PAGE, pours.length - limit)} of {pours.length - limit} more
+          Show more
         </button>
       )}
     </div>

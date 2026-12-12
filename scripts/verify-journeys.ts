@@ -62,7 +62,7 @@ try {
       const path = new URL(request.url()).pathname;
       if (path.endsWith('/MoltenBackground.tsx')) backgrounds.push(path);
       void (path.startsWith('/api/')
-        ? request.respond({ status: 200, contentType: 'application/json', body: path === '/api/config' ? '{"maxTierIndex":0}' : '[]' })
+        ? request.respond({ status: 200, contentType: 'application/json', body: path === '/api/config' ? '{"maxTierIndex":0}' : '{"records":[],"summary":{"count":0,"totalCents":0}}' })
         : request.continue()).catch((err) => errors.push(String(err)));
     });
     await page.goto('http://localhost:5201/', { waitUntil: 'networkidle0' });
@@ -114,7 +114,7 @@ try {
           await pause(300);
           await respond(configBad ? { maxTierIndex: -1 } : { maxTierIndex: 0 });
         } else if (path === '/api/pours' && request.method() === 'GET') {
-          await respond(listBad ? { error: 'test listing failure' } : records, listBad ? 400 : 200);
+          await respond(listBad ? { error: 'test listing failure' } : { records, summary: { count: records.length, totalCents: 0 } }, listBad ? 400 : 200);
         } else if (path === '/api/pours' && request.method() === 'POST') {
           const body = JSON.parse(request.postData()!) as MintRequest;
           requests.push(body);
@@ -327,6 +327,76 @@ try {
     assert.deepEqual(errors, [], 'browser errors');
     await page.close();
     console.log(`${width}px: configuration, collection, navigation, retry, context loss, print, and focus journeys passed`);
+  }
+  // Exercise a large collection without sending its full contents to Chrome.
+  {
+    const page = await browser.newPage();
+    await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+    await page.evaluateOnNewDocument(() => sessionStorage.setItem('molten-pour:intro-seen', '1'));
+    const specimen: PourRecord = {
+      id: 'p-1001', ledgerPosition: 1001, tierIndex: 1, amountCents: 299,
+      timestampMs: 1_700_000_000_000, telemetry: { dropletsLanded: 1, peakVelocity: 5, tiltEnergy: 0, holdMs: 400 },
+      violations: [], seed: 42, rarity: 'Common', rarityScore: 0, serial: 'MP-0001001-002A', batch: '001-Q', massGrams: 3.79, issued: '2026-11-14',
+    };
+    const rows = Array.from({ length: 1000 }, (_, index) => ({ ...specimen, id: `p-${1000 - index}`, ledgerPosition: 1000 - index }));
+    const pages: Array<{ before: number; limit: number; size: number }> = [];
+    let failMore = true;
+    await page.setRequestInterception(true);
+    page.on('request', async (request) => {
+      const { pathname, searchParams } = new URL(request.url());
+      const respond = (body: unknown, status = 200) => request.respond({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      if (pathname === '/api/config') await respond({ maxTierIndex: 0 });
+      else if (pathname === '/api/pours' && request.method() === 'POST') {
+        const minted = { ...specimen, ...JSON.parse(request.postData()!), amountCents: 0 };
+        rows.unshift(minted);
+        await respond(minted, 201);
+      } else if (pathname === '/api/pours') {
+        const before = Number(searchParams.get('before'));
+        const limit = Number(searchParams.get('limit'));
+        if (before && failMore) { await respond({ error: 'test page failure' }, 400); return; }
+        const remaining = rows.filter((record) => !before || record.ledgerPosition < before);
+        const records = remaining.slice(0, limit);
+        pages.push({ before, limit, size: records.length });
+        await respond({
+          records,
+          nextBefore: remaining.length > limit ? records.at(-1)?.ledgerPosition : undefined,
+          summary: before ? undefined : { count: rows.length, totalCents: 299_000 },
+        });
+      } else await request.continue();
+    });
+    await page.goto('http://localhost:5201/', { waitUntil: 'networkidle0' });
+    assert(pages.length > 0 && pages.every(({ before, limit, size }) => !before && limit === 60 && size === 60));
+    await click(page, 'The collection');
+    await waitText(page, 'USD 2990.00 rendered irrecoverable');
+    const tileCount = () => page.$$eval('.mp-tile', (tiles) => tiles.length);
+    assert.equal(await tileCount(), 60);
+    await click(page, 'Show more');
+    await waitText(page, 'Retry collection');
+    assert.equal(await tileCount(), 60, 'failed next page hid the first page');
+    failMore = false;
+    await click(page, 'Retry collection');
+    await page.waitForFunction(() => document.querySelectorAll('.mp-tile').length === 120);
+    assert.deepEqual(pages.filter(({ before }) => before), [{ before: 941, limit: 60, size: 60 }]);
+    assert.deepEqual(
+      await page.$$eval('.mp-tile', (tiles) => tiles.map((tile) => Number(tile.textContent?.match(/№([\d,]+)/)?.[1].replaceAll(',', '')))),
+      Array.from({ length: 120 }, (_, index) => 1000 - index),
+    );
+
+    await click(page, 'The ceremony');
+    await page.focus('[aria-label="Hold to pour"]');
+    await page.keyboard.down('Space'); await pause(400); await page.keyboard.up('Space');
+    await waitSettled(page);
+    const beforeMint = pages.length;
+    await click(page, 'Complete disbursement');
+    await page.waitForSelector('.certificate-page');
+    await waitText(page, 'The collection · 1001');
+    assert.deepEqual(pages.slice(beforeMint), [{ before: 0, limit: 60, size: 60 }]);
+    await click(page, 'The collection');
+    await page.waitForSelector('.mp-tile');
+    assert.equal(await tileCount(), 60);
+    assert.match(await page.$eval('.mp-tile', (tile) => tile.textContent ?? ''), /№1,001/);
+    await page.close();
+    console.log('1,000-record collection: bounded startup and mint refresh, cursor retry, ordering, and totals passed');
   }
 } finally {
   await browser?.close();
