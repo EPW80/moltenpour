@@ -68,7 +68,7 @@ func TestCheckoutOrderContract(t *testing.T) {
 	if res := postOrder(v, checkoutKey, `{"tierIndex":1}`); res.Code != http.StatusPreconditionRequired {
 		t.Fatalf("checkout without an owner: HTTP %d", res.Code)
 	}
-	if res := v.do("GET", "/api/orders", ""); res.Code != http.StatusOK || res.Body.String() != "{\"orders\":[]}\n" {
+	if res := v.do("GET", "/api/orders", ""); res.Code != http.StatusOK || res.Body.String() != "{\"orders\":[],\"sampleAvailable\":true}\n" {
 		t.Fatalf("initialize owner: HTTP %d %s", res.Code, res.Body)
 	}
 	if res := postOrder(v, checkoutKey, `{"tierIndex":1,"amountCents":1}`); res.Code != http.StatusBadRequest {

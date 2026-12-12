@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
-	"moltenpour/api/payments"
 	"moltenpour/api/sigil"
 
 	_ "modernc.org/sqlite"
@@ -65,7 +65,7 @@ type sqliteStore struct {
 // implementation rather than only the in-memory map.
 func NewSQLiteStore(path string) (interface {
 	Store
-	payments.OrderStore
+	PurchaseStore
 }, error) {
 	// WAL so a reader is never blocked by the writer; busy_timeout so a
 	// contended write waits rather than failing outright. _txlock=immediate is
@@ -95,6 +95,10 @@ func NewSQLiteStore(path string) (interface {
 	if _, err := db.Exec(orderSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("create order schema: %w", err)
+	}
+	if err := migrateOrderRedemption(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate order redemption: %w", err)
 	}
 	return &sqliteStore{db: db}, nil
 }
@@ -132,6 +136,20 @@ func (s *sqliteStore) Ping(ctx context.Context) error {
 func (s *sqliteStore) Close() error { return s.db.Close() }
 
 func (s *sqliteStore) Append(ctx context.Context, key MintKey, mint func(ledgerPosition int) (Record, error)) (Record, bool, error) {
+	return s.append(ctx, key, "", "", time.Time{}, func(position, _ int) (Record, error) { return mint(position) })
+}
+
+func (s *sqliteStore) MintCheckout(ctx context.Context, key MintKey, req Request, provider string, now time.Time) (Record, bool, error) {
+	if provider == "" || req.TierIndex < 0 || req.TierIndex > MaxTierIndex || req.TierIndex != key.TierIndex ||
+		req.TimestampMs != key.TimestampMs || (req.TierIndex == 0 && req.OrderID != "") {
+		return Record{}, false, ErrValidation
+	}
+	return s.append(ctx, key, provider, req.OrderID, now, func(position, cents int) (Record, error) {
+		return mintAtPrice(req, position, key.OwnerID, now, cents)
+	})
+}
+
+func (s *sqliteStore) append(ctx context.Context, key MintKey, provider, orderID string, now time.Time, mint func(position, cents int) (Record, error)) (Record, bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Record{}, false, fmt.Errorf("begin pour transaction: %w", err)
@@ -148,9 +166,27 @@ func (s *sqliteStore) Append(ctx context.Context, key MintKey, mint func(ledgerP
 		if existing.TierIndex != key.TierIndex {
 			return Record{}, false, ErrConflict
 		}
+		if provider != "" && key.TierIndex > 0 {
+			var redeemed string
+			err := tx.QueryRowContext(ctx, `SELECT id FROM orders WHERE consumed_pour_id = ?`, existing.ID).Scan(&redeemed)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return Record{}, false, err
+			}
+			if redeemed != orderID {
+				return Record{}, false, ErrConflict
+			}
+		}
 		return existing, true, nil
 	case !errors.Is(err, sql.ErrNoRows):
 		return Record{}, false, fmt.Errorf("look up pour by start: %w", err)
+	}
+
+	cents := 0
+	if provider != "" {
+		cents, err = checkoutPrice(ctx, tx, key, provider, orderID)
+		if err != nil {
+			return Record{}, false, err
+		}
 	}
 
 	// Read the position and insert inside one transaction. The position feeds
@@ -164,7 +200,7 @@ func (s *sqliteStore) Append(ctx context.Context, key MintKey, mint func(ledgerP
 
 	// mint's own error (typically pour.ErrValidation) is returned as-is — it
 	// is not a store failure, and the HTTP layer distinguishes it by identity.
-	rec, err := mint(position)
+	rec, err := mint(position, cents)
 	if err != nil {
 		return Record{}, false, err
 	}
@@ -188,10 +224,45 @@ func (s *sqliteStore) Append(ctx context.Context, key MintKey, mint func(ledgerP
 		return Record{}, false, fmt.Errorf("insert pour: %w", err)
 	}
 
+	if provider != "" && key.TierIndex > 0 {
+		result, err := tx.ExecContext(ctx, `UPDATE orders SET consumed_pour_id = ?, updated_at_ms = ?
+			WHERE id = ? AND owner_id = ? AND tier_index = ? AND provider = ? AND status = 'paid' AND consumed_pour_id IS NULL`,
+			rec.ID, now.UnixMilli(), orderID, key.OwnerID, key.TierIndex, provider)
+		if err != nil {
+			return Record{}, false, err
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return Record{}, false, err
+		}
+		if count != 1 {
+			return Record{}, false, ErrPaymentRequired
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return Record{}, false, fmt.Errorf("commit pour: %w", err)
 	}
 	return rec, false, nil
+}
+
+func checkoutPrice(ctx context.Context, tx *sql.Tx, key MintKey, provider, orderID string) (int, error) {
+	if key.TierIndex == 0 {
+		var exists bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+			SELECT 1 FROM pours WHERE owner_id = ? AND tier_index = 0)`, key.OwnerID).Scan(&exists)
+		if err == nil && exists {
+			return 0, ErrSampleUsed
+		}
+		return 0, err
+	}
+	var cents int
+	err := tx.QueryRowContext(ctx, `SELECT amount_cents FROM orders
+		WHERE id = ? AND owner_id = ? AND tier_index = ? AND provider = ? AND status = 'paid' AND consumed_pour_id IS NULL`,
+		orderID, key.OwnerID, key.TierIndex, provider).Scan(&cents)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrPaymentRequired
+	}
+	return cents, err
 }
 
 const selectColumns = `

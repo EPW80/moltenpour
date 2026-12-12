@@ -37,7 +37,7 @@ func (s *Server) handleStripeWebhook(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	if event.Status == payments.Refunded {
 		var full bool
-		event.OrderID, full, err = s.refundOrder(ctx, event)
+		event.OrderID, event.SubtotalCents, full, err = s.refundOrder(ctx, event)
 		if err != nil {
 			s.writeWebhookError(w, r, event, err)
 			return
@@ -60,27 +60,31 @@ func (s *Server) handleStripeWebhook(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) refundOrder(ctx context.Context, event payments.Event) (orderID string, full bool, err error) {
+func (s *Server) refundOrder(ctx context.Context, event payments.Event) (orderID string, baseCents int, full bool, err error) {
 	cfg := s.cfg.Payments
 	order, err := cfg.Store.OrderByPaymentIntent(ctx, event.Provider, event.PaymentIntentID)
 	switch {
 	case err == nil:
-		if order.Currency != event.Currency || event.AmountCents > order.AmountCents {
-			return order.ID, false, payments.ErrOrderMismatch
+		total := order.ChargedCents
+		if total == 0 {
+			total = order.AmountCents
 		}
-		return order.ID, event.AmountCents == order.AmountCents, nil
+		if order.Currency != event.Currency || event.AmountCents > total {
+			return order.ID, 0, false, payments.ErrOrderMismatch
+		}
+		return order.ID, order.AmountCents, event.AmountCents == total, nil
 	case !errors.Is(err, payments.ErrOrderNotFound):
-		return "", false, err
+		return "", 0, false, err
 	}
 
 	intent, err := cfg.Provider.LookupPaymentIntent(ctx, event.PaymentIntentID)
 	if err != nil || intent.OrderID == "" {
-		return "", false, err
+		return "", 0, false, err
 	}
 	if !intent.Paid || intent.Currency != event.Currency || event.AmountCents > intent.AmountCents {
-		return intent.OrderID, false, payments.ErrOrderMismatch
+		return intent.OrderID, 0, false, payments.ErrOrderMismatch
 	}
-	return intent.OrderID, event.AmountCents == intent.AmountCents, nil
+	return intent.OrderID, intent.BaseCents, event.AmountCents == intent.AmountCents, nil
 }
 
 func (s *Server) writeWebhookError(w http.ResponseWriter, r *http.Request, event payments.Event, err error) {

@@ -143,9 +143,8 @@ disputes at the entry rung can erase a day of Measure sales.
 
 # What has to be built
 
-The priced schedule and reach are in place. Phase 2 adds the sandbox orders API.
-The public price schedule in Phase 1 and receipt redemption in Phase 3 are
-still pending.
+The priced schedule, order API, Checkout, and receipt redemption are in place.
+The production launch depends on verified live Stripe settings and tax registrations.
 
 ## Phase 1 — one price authority
 
@@ -171,7 +170,7 @@ Session in USD. SQLite stores the price snapshot, owner, provider IDs, and
 payment status. Stripe receives the order ID as its client reference and
 idempotency key. A verified webhook can move a pending order to paid or expired,
 or record a successful full refund. An event and its state change commit
-together. Redemption and the consumed state arrive in Phase 3.
+together. Redeeming a paid order changes its public status to consumed.
 
 | Route | Contract |
 | --- | --- |
@@ -243,42 +242,44 @@ and [webhook testing guide](https://docs.stripe.com/webhooks#test-your-handler).
 
 ## Phase 3 — receipts at mint
 
-The part that has to be exactly right.
-
-- `MintKey` gains an `OrderID`, and `Store.Append` consumes the order **inside
-  the existing critical section**. SQLite: a conditional
-  `UPDATE orders SET status='consumed', consumed_pour_id=? WHERE id=? AND
-  owner_id=? AND status='paid' AND tier_index=?` in the same immediate
-  transaction as the pour insert, requiring `RowsAffected == 1` or rolling back.
-  The memory store does it under the same mutex. Anything weaker lets one
-  receipt mint two certificates.
-- A replay returns the stored record **without consuming a second credit** — the
-  replay branch already returns before the mint.
-- A failed mint leaves the credit paid and unspent, which is what makes the
-  existing "the pour has been kept; seal it again" behaviour safe to keep.
-- **402 Payment Required** for a paid tier with no usable receipt, plus a
-  `payment_required` code in `app/pour/api.ts`.
-- The free-tier cap is enforced here, in the same transaction.
-
-**The ceiling has to learn about receipts.** A tier is mintable when it is for
-sale *or* the owner holds a paid order at that tier. Without that,
-`MOLTENPOUR_MAX_TIER=0` stops being a kill switch and becomes a way to strand
-people who have already paid.
+The mint endpoint accepts an order ID with a paid pour. The same SQLite
+transaction inserts the certificate and claims the receipt for its owner,
+tier, and payment environment. Retries return the original certificate.
+Refunded or consumed receipts cannot be spent, and failed mints leave the
+credit available. A Checkout deployment allows one Sample per owner. A
+sales ceiling of zero pauses new orders and keeps paid receipts redeemable.
 
 ## Phase 4 — the ceremony, and gifting
 
-- Payment comes **before** the pour. A paid tier with no credit turns the action
-  into a remittance; the vessel opens once the order is paid. Nobody should lose
-  a completed pour to a declined card.
-- On return from checkout, poll the order until the webhook lands and say so in
-  the notice band. The redirect alone must never mark anything paid.
-- The app has no router today, so the return is a query parameter read once on
-  mount and stripped with `history.replaceState`.
-- Default selection moves from tier 3 (`app/App.tsx`) to tier 0. Pre-selecting
-  USD 29.99 is a conversion trick the register's voice should not use.
-- Remittance: a one-time claim link that moves a paid order to another owner.
-  Ownership is a cookie, so a buyer who switches browser needs exactly this
-  mechanism — and the link is a bearer secret, with a stated expiry.
+A paid tier shows Checkout before the vessel can open. On return, the app
+polls the owner-scoped order until its signed payment arrives. The return URL
+alone leaves the order pending. A saved pour retains the exact order ID.
+One-time gifting and transfer links remain a separate feature.
+
+## Production Checkout
+
+The production price is $2.99 for Measure and $12.99 for Draught, plus
+applicable tax at Checkout. The certificate records the listed tier price.
+Stripe records the total and the ledger retains it for full-refund matching.
+MoltenPour uses Stripe's Digital Finished Artwork with permanent rights
+classification, `txcd_10505001`.
+
+- Confirm the business's active registrations in [Stripe Tax locations](https://dashboard.stripe.com/tax/locations)
+  before opening sales. The app sets tax-exclusive prices and enables Stripe
+  Tax on each live Checkout Session.
+- Provision a restricted live key with Checkout Sessions write and
+  PaymentIntents read access. Put it in Fly secrets as `STRIPE_SECRET_KEY`.
+  Configure a live endpoint at `/api/stripe/webhook` with API version
+  `2026-11-18.endive` and store its signing secret as `STRIPE_WEBHOOK_SECRET`.
+- Subscribe the endpoint to `checkout.session.completed`,
+  `checkout.session.async_payment_succeeded`, `checkout.session.expired`,
+  `refund.created`, and `refund.updated`. Checkout currently offers cards.
+- Deploy `MOLTENPOUR_PAYMENTS_PROVIDER=stripe` with
+  `MOLTENPOUR_CHECKOUT_MAX_TIER=0` to verify the endpoint and owner scope.
+  Open sales through tier index 2 after the live credentials, endpoint, and
+  tax registrations are verified. Leave `MOLTENPOUR_MAX_TIER=0`.
+- To pause new sales, set the Checkout ceiling back to 0 and keep the Stripe
+  provider enabled. Existing paid orders and webhook delivery stay available.
 
 ## Phase 5 — operations
 
@@ -286,8 +287,7 @@ people who have already paid.
   unconsumed for more than 24 h, refunds after consumption.
 - Backups now cover financial evidence as well as the register; the existing
   script already pulls the database and its WAL together.
-- `MOLTENPOUR_MAX_TIER` remains the kill switch, with the receipt exception
-  above.
+- `MOLTENPOUR_CHECKOUT_MAX_TIER` controls new sales. Purchased credits remain redeemable.
 
 # Prices are part of the artifact
 

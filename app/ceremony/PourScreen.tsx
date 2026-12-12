@@ -98,13 +98,13 @@ type Props = {
   enabled: boolean;
   tierIndex: number;
   onTierIndex: (index: number) => void;
-  /**
-   * The highest tier this deployment will mint. Receipt validation is stubbed
-   * server-side, so a deployment that cannot charge refuses the paid tiers —
-   * and the schedule shows them withdrawn rather than letting someone pour the
-   * whole ceremony to be told no at the seal.
-   */
-  maxTierIndex: number;
+  tierOptions: number[];
+  canPour: boolean;
+  orderId?: string;
+  paidAmountCents?: number;
+  onCheckout?: () => void;
+  checkoutBusy: boolean;
+  taxExclusive: boolean;
   phase: Phase;
   onPhase: (phase: Phase) => void;
   rarity: Rarity;
@@ -121,7 +121,13 @@ export function PourScreen({
   enabled,
   tierIndex,
   onTierIndex,
-  maxTierIndex,
+  tierOptions,
+  canPour,
+  orderId,
+  paidAmountCents,
+  onCheckout,
+  checkoutBusy,
+  taxExclusive,
   phase,
   onPhase,
   rarity,
@@ -160,8 +166,9 @@ export function PourScreen({
   const pouringRef = useRef(false);
   const leanRef = useRef(0);
   const startedAtRef = useRef<number | null>(null);
+  const startedOrderRef = useRef<string>();
   const liveRef = useRef({
-    active, enabled, sealing,
+    active, enabled, sealing, canPour, orderId,
     tier,
     tierIndex,
     phase,
@@ -171,7 +178,7 @@ export function PourScreen({
     onNotice,
   });
   liveRef.current = {
-    active, enabled, sealing,
+    active, enabled, sealing, canPour, orderId,
     tier,
     tierIndex,
     phase,
@@ -199,7 +206,11 @@ export function PourScreen({
     const { phase: at } = liveRef.current;
     if (!liveRef.current.active || !liveRef.current.enabled || liveRef.current.sealing || document.hidden) return;
     if (at === "settled" || rig.finished || pouringRef.current) return;
-    if (startedAtRef.current === null) startedAtRef.current = Date.now();
+    if (startedAtRef.current === null) {
+      if (!liveRef.current.canPour) return;
+      startedAtRef.current = Date.now();
+      startedOrderRef.current = liveRef.current.orderId;
+    }
     pouringRef.current = true;
     wakeRef.current();
     if (at !== "pouring") {
@@ -313,6 +324,7 @@ export function PourScreen({
           requestRef.current = {
             tierIndex: liveRef.current.tierIndex,
             timestampMs: startedAtRef.current,
+            orderId: startedOrderRef.current,
             telemetry: telemetryOf(rig),
           };
           writeSettledDraft(requestRef.current);
@@ -442,24 +454,21 @@ export function PourScreen({
     };
   }, []);
 
-  // The rows that can actually be poured. Wrapping over the offered count
-  // rather than TIERS.length is what keeps the keyboard from landing on a
-  // withdrawn row — a disabled button the arrow keys still select would be a
-  // dead end with no way to tell you why.
-  const offered = Math.min(maxTierIndex + 1, TIERS.length);
-
-  // Traverse the schedule from the keyboard, wrapping, and only while the vessel
-  // is still free to change.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!active || !enabled || sealing || phase !== "idle" || (e.key !== "ArrowUp" && e.key !== "ArrowDown"))
-        return;
+      if (!active || !enabled || sealing || checkoutBusy || phase !== "idle" ||
+          (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
       e.preventDefault();
-      onTierIndex((tierIndex + (e.key === "ArrowDown" ? 1 : offered - 1)) % offered);
+      const at = tierOptions.indexOf(tierIndex);
+      const step = e.key === "ArrowDown" ? 1 : tierOptions.length - 1;
+      onTierIndex(tierOptions[(at + step) % tierOptions.length]);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, enabled, sealing, phase, tierIndex, onTierIndex, offered]);
+  }, [active, enabled, sealing, checkoutBusy, phase, tierIndex, onTierIndex, tierOptions]);
+
+  const buying = phase === "idle" && onCheckout !== undefined;
+  const actionReady = buying ? enabled && !checkoutBusy : settled && !sealing && requestRef.current !== null;
 
   const stageHeight = wide ? "min(68vh, 700px)" : "min(58vh, 520px)";
 
@@ -518,7 +527,7 @@ export function PourScreen({
           tabIndex={0}
           aria-label="Hold to pour"
           aria-pressed={phase === "pouring"}
-          aria-disabled={!enabled || sealing || settled}
+          aria-disabled={!enabled || !canPour || sealing || settled}
           onBlur={closeStream}
           onPointerDown={(e) => {
             // Captured so a drag that leaves the stage still steers the stream
@@ -762,13 +771,13 @@ export function PourScreen({
 
             {TIERS.map((t) => {
               const selected = t.index === tierIndex;
-              const withdrawn = t.index > maxTierIndex;
+              const withdrawn = !tierOptions.includes(t.index);
               return (
                 <button
                   key={t.index}
                   type="button"
                   className="mp-tier-row"
-                  disabled={!enabled || poured || withdrawn || sealing}
+                  disabled={!enabled || poured || withdrawn || sealing || checkoutBusy}
                   aria-disabled={withdrawn || undefined}
                   onClick={() => onTierIndex(t.index)}
                   style={{
@@ -905,7 +914,7 @@ export function PourScreen({
                   fontVariantNumeric: "tabular-nums",
                 }}
               >
-                {formatConsideration(tier.amountCents)}
+                {formatConsideration(paidAmountCents ?? tier.amountCents)}
               </span>
             </div>
             <p
@@ -1147,32 +1156,35 @@ export function PourScreen({
         >
           <button
             type="button"
-            disabled={!settled || sealing || requestRef.current === null}
+            disabled={!actionReady}
             onClick={() => {
-              if (settled && !sealing && requestRef.current) onMint(requestRef.current);
+              if (buying && actionReady) onCheckout?.();
+              else if (actionReady && requestRef.current) onMint(requestRef.current);
             }}
             style={{
               position: "relative",
               flex: "1 1 200px",
               minWidth: 0,
               padding: "16px 12px",
-              background: settled
+              background: settled || buying
                 ? "linear-gradient(180deg, rgba(245,214,122,.18), rgba(201,146,46,.08))"
                 : "transparent",
-              border: `1px solid ${settled ? accent : COLOR.ruleRow}`,
+              border: `1px solid ${settled || buying ? accent : COLOR.ruleRow}`,
               borderRadius: RADIUS.button,
               boxShadow: settled ? "0 0 30px -8px rgba(245,214,122,.45)" : "none",
-              color: settled ? COLOR.goldCream : COLOR.goldFaint,
+              color: settled || buying ? COLOR.goldCream : COLOR.goldFaint,
               fontFamily: FONT.instrument,
               fontSize: 11,
               letterSpacing: "3px",
               textTransform: "uppercase",
-              cursor: settled && !sealing ? "pointer" : "not-allowed",
+              cursor: actionReady ? "pointer" : "not-allowed",
               transition: "background .3s, border-color .3s, color .3s, box-shadow .3s",
             }}
           >
-            {sealing
-              ? "Disbursing…"
+            {buying
+              ? checkoutBusy ? "Checking payment…" : `Checkout · ${formatConsideration(tier.amountCents)}${taxExclusive ? " + tax" : ""}`
+              : sealing
+                ? "Disbursing…"
               : phase === "settling"
                 ? "Settling…"
                 : phase === "pouring"

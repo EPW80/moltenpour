@@ -14,6 +14,7 @@ type Status string
 const (
 	Pending  Status = "pending"
 	Paid     Status = "paid"
+	Consumed Status = "consumed"
 	Expired  Status = "expired"
 	Refunded Status = "refunded"
 )
@@ -39,6 +40,10 @@ type Order struct {
 	Provider        string          `json:"-"`
 	Checkout        CheckoutSession `json:"-"`
 	PaymentIntentID string          `json:"-"`
+	ConsumedPourID  string          `json:"-"`
+	TaxCode         string          `json:"-"`
+	TaxBehavior     string          `json:"-"`
+	ChargedCents    int             `json:"-"`
 }
 
 type CheckoutSession struct {
@@ -48,8 +53,10 @@ type CheckoutSession struct {
 }
 
 type OrderPage struct {
-	Orders     []Order `json:"orders"`
-	NextBefore string  `json:"nextBefore,omitempty"`
+	Orders          []Order `json:"orders"`
+	NextBefore      string  `json:"nextBefore,omitempty"`
+	Credits         []Order `json:"credits,omitempty"`
+	SampleAvailable *bool   `json:"sampleAvailable,omitempty"`
 }
 
 // Event is a provider notification normalized to an order transition.
@@ -61,6 +68,7 @@ type Event struct {
 	CheckoutSessionID string
 	PaymentIntentID   string
 	AmountCents       int
+	SubtotalCents     int
 	Currency          string
 	Status            Status
 }

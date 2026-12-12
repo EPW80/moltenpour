@@ -16,21 +16,35 @@ import (
 const (
 	stripeAPIVersion = "2026-11-18.endive"
 	orderMetadataKey = "moltenpour_order_id"
+	orderBaseKey     = "moltenpour_base_cents"
 )
 
 type Stripe struct {
 	key     string
 	baseURL string
 	client  *http.Client
+	live    bool
 }
 
 func NewStripe(key string) (*Stripe, error) {
-	prefix, remainder, ok := strings.Cut(key, "_test_")
-	if !ok || remainder == "" || (prefix != "sk" && prefix != "rk" && prefix != "rkcs") {
-		return nil, errors.New("Stripe requires a sandbox API key")
+	return newStripe(key, false)
+}
+
+func NewLiveStripe(key string) (*Stripe, error) {
+	return newStripe(key, true)
+}
+
+func newStripe(key string, live bool) (*Stripe, error) {
+	mode := "test"
+	if live {
+		mode = "live"
+	}
+	prefix, remainder, ok := strings.Cut(key, "_"+mode+"_")
+	if !ok || remainder == "" || (prefix != "sk" && prefix != "rk" && (prefix != "rkcs" || live)) {
+		return nil, fmt.Errorf("Stripe requires a %s API key", mode)
 	}
 	return &Stripe{
-		key: key, baseURL: "https://api.stripe.com",
+		key: key, baseURL: "https://api.stripe.com", live: live,
 		client: &http.Client{
 			Timeout: 4 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -40,7 +54,19 @@ func NewStripe(key string) (*Stripe, error) {
 	}, nil
 }
 
-func (*Stripe) Name() string { return ProviderStripe }
+func (s *Stripe) Name() string {
+	if s.live {
+		return ProviderStripeLive
+	}
+	return ProviderStripe
+}
+
+func stripeSessionPrefix(live bool) string {
+	if live {
+		return "cs_live_"
+	}
+	return "cs_test_"
+}
 
 func (s *Stripe) CreateCheckout(ctx context.Context, o Order) (CheckoutSession, error) {
 	query := url.Values{"order": {o.ID}}
@@ -63,6 +89,16 @@ func (s *Stripe) CreateCheckout(ctx context.Context, o Order) (CheckoutSession, 
 		"line_items[0][price_data][product_data][name]": {o.ProductName},
 		"payment_intent_data[metadata][" + orderMetadataKey + "]": {o.ID},
 	}
+	if s.live {
+		form.Set("integration_identifier", "moltenpour-gnwyucjp")
+		form.Set("payment_intent_data[metadata]["+orderBaseKey+"]", strconv.Itoa(o.AmountCents))
+		form.Set("custom_text[submit][message]", "This purchase adds one pour to this browser. Keep this browser's site data to use it.")
+	}
+	if o.TaxCode != "" {
+		form.Set("automatic_tax[enabled]", "true")
+		form.Set("line_items[0][price_data][tax_behavior]", o.TaxBehavior)
+		form.Set("line_items[0][price_data][product_data][tax_code]", o.TaxCode)
+	}
 	var session struct {
 		ID                string `json:"id"`
 		Object            string `json:"object"`
@@ -71,6 +107,7 @@ func (s *Stripe) CreateCheckout(ctx context.Context, o Order) (CheckoutSession, 
 		LiveMode          *bool  `json:"livemode"`
 		ClientReferenceID string `json:"client_reference_id"`
 		AmountTotal       int    `json:"amount_total"`
+		AmountSubtotal    int    `json:"amount_subtotal"`
 		Currency          string `json:"currency"`
 	}
 	err := s.request(ctx, http.MethodPost, "/v1/checkout/sessions", o.ID, form, &session)
@@ -78,11 +115,15 @@ func (s *Stripe) CreateCheckout(ctx context.Context, o Order) (CheckoutSession, 
 		return CheckoutSession{}, err
 	}
 	u, err := url.Parse(session.URL)
+	base := session.AmountTotal
+	if o.TaxBehavior == "exclusive" {
+		base = session.AmountSubtotal
+	}
 	if err != nil || u.Scheme != "https" || u.Host != "checkout.stripe.com" || u.User != nil ||
-		session.Object != "checkout.session" || !strings.HasPrefix(session.ID, "cs_test_") ||
-		session.LiveMode == nil || *session.LiveMode || session.ExpiresAt <= 0 ||
-		session.ClientReferenceID != o.ID || session.AmountTotal != o.AmountCents || session.Currency != o.Currency {
-		return CheckoutSession{}, errors.New("Stripe returned an unexpected sandbox Checkout session")
+		session.Object != "checkout.session" || !strings.HasPrefix(session.ID, stripeSessionPrefix(s.live)) ||
+		session.LiveMode == nil || *session.LiveMode != s.live || session.ExpiresAt <= 0 ||
+		session.ClientReferenceID != o.ID || base != o.AmountCents || session.AmountTotal < base || session.Currency != o.Currency {
+		return CheckoutSession{}, errors.New("Stripe returned an unexpected Checkout session")
 	}
 	return CheckoutSession{
 		ID: session.ID, URL: session.URL, ExpiresAt: time.Unix(session.ExpiresAt, 0).UTC(),
@@ -105,15 +146,23 @@ func (s *Stripe) LookupPaymentIntent(ctx context.Context, id string) (PaymentInt
 	if err := s.request(ctx, http.MethodGet, "/v1/payment_intents/"+id, "", nil, &intent); err != nil {
 		return PaymentIntent{}, err
 	}
-	if intent.ID != id || intent.Object != "payment_intent" || intent.LiveMode == nil || *intent.LiveMode {
-		return PaymentIntent{}, errors.New("Stripe returned an unexpected sandbox PaymentIntent")
+	if intent.ID != id || intent.Object != "payment_intent" || intent.LiveMode == nil || *intent.LiveMode != s.live {
+		return PaymentIntent{}, errors.New("Stripe returned an unexpected PaymentIntent")
 	}
 	orderID := intent.Metadata[orderMetadataKey]
 	if !strings.HasPrefix(orderID, OrderIDPrefix) {
 		return PaymentIntent{}, nil
 	}
+	baseCents := intent.AmountReceived
+	if s.live {
+		var err error
+		baseCents, err = strconv.Atoi(intent.Metadata[orderBaseKey])
+		if err != nil || baseCents <= 0 || baseCents > intent.AmountReceived {
+			return PaymentIntent{}, errors.New("Stripe PaymentIntent is missing its order price")
+		}
+	}
 	return PaymentIntent{
-		OrderID: orderID, AmountCents: intent.AmountReceived, Currency: intent.Currency,
+		OrderID: orderID, AmountCents: intent.AmountReceived, BaseCents: baseCents, Currency: intent.Currency,
 		Paid: intent.Status == "succeeded",
 	}, nil
 }

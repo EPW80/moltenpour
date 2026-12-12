@@ -56,3 +56,37 @@ func TestStripeCreatesHostedSessionFromStoredOrder(t *testing.T) {
 		t.Fatalf("checkout = %+v, err = %v", checkout, err)
 	}
 }
+
+func TestLiveStripeCheckoutUsesFrozenExclusiveTaxSettings(t *testing.T) {
+	stripe, err := NewLiveStripe("rk_live_fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Errorf("parse form: %v", err)
+		}
+		for name, want := range map[string]string{
+			"automatic_tax[enabled]":                               "true",
+			"line_items[0][price_data][tax_behavior]":              "exclusive",
+			"line_items[0][price_data][product_data][tax_code]":    "txcd_10505001",
+			"payment_intent_data[metadata][moltenpour_base_cents]": "299",
+			"payment_intent_data[metadata][moltenpour_order_id]":   "mpo_PRICE",
+		} {
+			if got := r.PostForm.Get(name); got != want {
+				t.Errorf("form %s = %q, want %q", name, got, want)
+			}
+		}
+		io.WriteString(w, `{"object":"checkout.session","id":"cs_live_fixture","livemode":true,
+			"url":"https://checkout.stripe.com/c/pay/cs_live_fixture","expires_at":1800000000,
+			"client_reference_id":"mpo_PRICE","amount_subtotal":299,"amount_total":325,"currency":"usd"}`)
+	}))
+	defer gateway.Close()
+	stripe.baseURL = gateway.URL
+	if _, err := stripe.CreateCheckout(t.Context(), Order{
+		ID: "mpo_PRICE", Currency: "usd", AmountCents: 299, ProductName: "Measure",
+		ReturnOrigin: "https://example.com", TaxCode: "txcd_10505001", TaxBehavior: "exclusive",
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

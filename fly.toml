@@ -22,9 +22,14 @@ primary_region = "sjc"
   # check in CI ever fails after a deploy, look at `peer` in `fly logs` first.
   MOLTENPOUR_TRUSTED_PROXIES = "172.16.0.0/12"
 
-  # Receipt validation is a stub, so every tier above 0 would mint for free.
-  # Raise this only once pours are actually charged for.
   MOLTENPOUR_MAX_TIER = "0"
+  # Launch Measure and Draught after the Stripe signing secret, live API key,
+  # and active tax registrations have been verified.
+  MOLTENPOUR_PAYMENTS_PROVIDER = "off"
+  MOLTENPOUR_CHECKOUT_MAX_TIER = "0"
+  MOLTENPOUR_PUBLIC_ORIGIN = "https://moltenpour.fly.dev"
+  STRIPE_TAX_CODE = "txcd_10505001"
+  STRIPE_TAX_BEHAVIOR = "exclusive"
 
 # MOLTENPOUR_SECRET is a secret, never an env line:
 #   fly secrets set MOLTENPOUR_SECRET=$(openssl rand -hex 32)

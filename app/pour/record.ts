@@ -40,6 +40,7 @@ export type PourRecord = {
 
 export type MintRequest = {
   tierIndex: number;
+  orderId?: string;
   /**
    * Pour-start, chosen by the CLIENT.
    *
@@ -61,17 +62,21 @@ export type PourPage = {
   summary?: CollectionSummary;
 };
 
-/**
- * What the deployment will accept, as opposed to what the ceremony can draw.
- *
- * Receipt validation is stubbed server-side, so a deployment that cannot charge
- * refuses the paid tiers. The picker has to know that up front: discovering it
- * from a 400 would mean pouring for fifteen seconds to be told no.
- */
 export type ServerConfig = {
-  /** Highest tier this deployment will mint. */
   maxTierIndex: number;
+  /** Present while Checkout and paid-order redemption are available. */
+  checkoutMaxTierIndex?: number;
+  checkoutTaxExclusive?: boolean;
 };
+
+export type CheckoutOrder = {
+  id: string;
+  tierIndex: number;
+  amountCents: number;
+  status: "pending" | "paid" | "consumed" | "expired" | "refunded";
+};
+
+export type CheckoutBalance = { credits: CheckoutOrder[]; sampleAvailable: boolean };
 
 /** `310.97 g` — two decimals and a space, per the certificate spec. */
 export function formatMass(grams: number): string {

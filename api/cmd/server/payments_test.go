@@ -43,4 +43,16 @@ func TestCheckoutConfigSeparatesSandboxFromMinting(t *testing.T) {
 			t.Fatalf("accepted %s in production", provider)
 		}
 	}
+	env["STRIPE_SECRET_KEY"] = "rk_live_fixture"
+	env["MOLTENPOUR_PUBLIC_ORIGIN"] = "https://moltenpour.example"
+	if _, err := checkoutConfig(getenv, 0); err == nil {
+		t.Fatal("opened live sales without a configured tax classification")
+	}
+	env["STRIPE_TAX_CODE"] = "txcd_10505001"
+	env["STRIPE_TAX_BEHAVIOR"] = "exclusive"
+	cfg, err := checkoutConfig(getenv, 0)
+	if err != nil || cfg.Provider.Name() != payments.ProviderStripeLive ||
+		cfg.MaxTierIndex != 2 || cfg.TaxBehavior != "exclusive" {
+		t.Fatalf("live checkout: cfg=%+v err=%v", cfg, err)
+	}
 }

@@ -63,6 +63,7 @@ type Request struct {
 	TierIndex   int             `json:"tierIndex"`
 	TimestampMs int64           `json:"timestampMs"`
 	Telemetry   sigil.Telemetry `json:"telemetry"`
+	OrderID     string          `json:"orderId,omitempty"`
 }
 
 // Prices, index-aligned with the tier table in app/ceremony/tiers.ts.
@@ -109,6 +110,10 @@ func Mint(req Request, ledgerPosition int, ownerID string, now time.Time) (Recor
 		return Record{}, fmt.Errorf("%w: tierIndex %d out of range", ErrValidation, req.TierIndex)
 	}
 
+	return mintAtPrice(req, ledgerPosition, ownerID, now, amountCents[req.TierIndex])
+}
+
+func mintAtPrice(req Request, ledgerPosition int, ownerID string, now time.Time, cents int) (Record, error) {
 	nowMs := now.UnixMilli()
 	skewMs := maxClockSkew.Milliseconds()
 	if req.TimestampMs < nowMs-skewMs || req.TimestampMs > nowMs+skewMs {
@@ -127,7 +132,7 @@ func Mint(req Request, ledgerPosition int, ownerID string, now time.Time) (Recor
 
 	seed := sigil.HashSeed(sigil.BurnSeed{
 		TierIndex:   req.TierIndex,
-		AmountCents: amountCents[req.TierIndex],
+		AmountCents: cents,
 		TimestampMs: req.TimestampMs,
 		Telemetry:   clamped.Telemetry,
 	})
@@ -144,7 +149,7 @@ func Mint(req Request, ledgerPosition int, ownerID string, now time.Time) (Recor
 		OwnerID:        ownerID,
 		LedgerPosition: ledgerPosition,
 		TierIndex:      req.TierIndex,
-		AmountCents:    amountCents[req.TierIndex],
+		AmountCents:    cents,
 		TimestampMs:    req.TimestampMs,
 		Telemetry:      clamped.Telemetry,
 		Violations:     violations,

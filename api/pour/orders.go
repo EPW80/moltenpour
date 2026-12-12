@@ -9,6 +9,17 @@ import (
 	"moltenpour/api/payments"
 )
 
+var (
+	ErrPaymentRequired = errors.New("a paid order for this tier is required")
+	ErrSampleUsed      = errors.New("this owner has already sealed a Sample")
+)
+
+type PurchaseStore interface {
+	payments.OrderStore
+	MintCheckout(context.Context, MintKey, Request, string, time.Time) (Record, bool, error)
+	CheckoutBalance(ctx context.Context, ownerID, provider string) (credits []payments.Order, sampleAvailable bool, err error)
+}
+
 const orderSchema = `
 CREATE TABLE IF NOT EXISTS orders (
 	id                  TEXT PRIMARY KEY,
@@ -40,21 +51,52 @@ CREATE TABLE IF NOT EXISTS stripe_events (
 );
 `
 
+func migrateOrderRedemption(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	columns := []struct{ name, definition string }{
+		{"consumed_pour_id", "TEXT REFERENCES pours(id)"},
+		{"tax_code", "TEXT NOT NULL DEFAULT ''"},
+		{"tax_behavior", "TEXT NOT NULL DEFAULT ''"},
+		{"charged_cents", "INTEGER NOT NULL DEFAULT 0"},
+	}
+	for _, column := range columns {
+		var exists bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('orders') WHERE name = ?)`, column.name).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			if _, err := tx.Exec("ALTER TABLE orders ADD COLUMN " + column.name + " " + column.definition); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := tx.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS orders_consumed_pour ON orders(consumed_pour_id) WHERE consumed_pour_id IS NOT NULL;
+		CREATE INDEX IF NOT EXISTS orders_available_credit ON orders(owner_id, provider, tier_index, created_at_ms, id)
+			WHERE status = 'paid' AND consumed_pour_id IS NULL;`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 const orderColumns = `
 	id, owner_id, request_key, tier_index, amount_cents, currency, product_name,
 	return_origin, provider, status, created_at_ms, updated_at_ms,
-	checkout_id, checkout_url, checkout_expires_ms, payment_intent_id
+	checkout_id, checkout_url, checkout_expires_ms, payment_intent_id, consumed_pour_id, tax_code, tax_behavior, charged_cents
 	FROM orders`
 
 func scanOrder(scan func(...any) error) (payments.Order, error) {
 	var o payments.Order
 	var created, updated int64
-	var checkoutID, checkoutURL, intentID sql.NullString
+	var checkoutID, checkoutURL, intentID, consumedPourID sql.NullString
 	var expires sql.NullInt64
 	err := scan(
 		&o.ID, &o.OwnerID, &o.RequestKey, &o.TierIndex, &o.AmountCents, &o.Currency,
 		&o.ProductName, &o.ReturnOrigin, &o.Provider, &o.Status, &created, &updated,
-		&checkoutID, &checkoutURL, &expires, &intentID,
+		&checkoutID, &checkoutURL, &expires, &intentID, &consumedPourID, &o.TaxCode, &o.TaxBehavior, &o.ChargedCents,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return payments.Order{}, payments.ErrOrderNotFound
@@ -70,17 +112,21 @@ func scanOrder(scan func(...any) error) (payments.Order, error) {
 		o.Checkout.ExpiresAt = time.UnixMilli(expires.Int64).UTC()
 	}
 	o.PaymentIntentID = intentID.String
+	o.ConsumedPourID = consumedPourID.String
+	if consumedPourID.Valid {
+		o.Status = payments.Consumed
+	}
 	return o, nil
 }
 
 func (s *sqliteStore) ReserveOrder(ctx context.Context, o payments.Order) (payments.Order, error) {
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO orders (id, owner_id, request_key, tier_index, amount_cents, currency,
-			product_name, return_origin, provider, status, created_at_ms, updated_at_ms)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+			product_name, return_origin, provider, status, created_at_ms, updated_at_ms, tax_code, tax_behavior)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)
 		ON CONFLICT(owner_id, request_key) DO NOTHING`,
 		o.ID, o.OwnerID, o.RequestKey, o.TierIndex, o.AmountCents, o.Currency,
-		o.ProductName, o.ReturnOrigin, o.Provider, o.CreatedAt.UnixMilli(), o.CreatedAt.UnixMilli(),
+		o.ProductName, o.ReturnOrigin, o.Provider, o.CreatedAt.UnixMilli(), o.CreatedAt.UnixMilli(), o.TaxCode, o.TaxBehavior,
 	)
 	if err != nil {
 		return payments.Order{}, err
@@ -186,7 +232,13 @@ func (s *sqliteStore) ApplyPaymentEvent(ctx context.Context, event payments.Even
 	if err != nil {
 		return false, err
 	}
-	if order.Provider != event.Provider || order.AmountCents != event.AmountCents || order.Currency != event.Currency ||
+	expectedBase := event.AmountCents
+	if order.TaxBehavior == "exclusive" {
+		expectedBase = event.SubtotalCents
+	}
+	if order.Provider != event.Provider || order.AmountCents != expectedBase || event.AmountCents < expectedBase ||
+		(order.ChargedCents > 0 && event.Status != payments.Expired && order.ChargedCents != event.AmountCents) ||
+		order.Currency != event.Currency ||
 		(event.CheckoutSessionID != "" && order.Checkout.ID != "" && order.Checkout.ID != event.CheckoutSessionID) ||
 		(event.PaymentIntentID != "" && order.PaymentIntentID != "" && order.PaymentIntentID != event.PaymentIntentID) {
 		return false, payments.ErrOrderMismatch
@@ -211,16 +263,20 @@ func (s *sqliteStore) ApplyPaymentEvent(ctx context.Context, event payments.Even
 	if status != payments.Pending {
 		checkoutURL = ""
 	}
-	if status != order.Status ||
+	charged := order.ChargedCents
+	if charged == 0 && (status == payments.Paid || status == payments.Refunded) && event.Status != payments.Expired {
+		charged = event.AmountCents
+	}
+	if order.Status != payments.Consumed && (status != order.Status || charged != order.ChargedCents ||
 		(order.Checkout.ID == "" && event.CheckoutSessionID != "") ||
-		(order.PaymentIntentID == "" && event.PaymentIntentID != "") {
+		(order.PaymentIntentID == "" && event.PaymentIntentID != "")) {
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE orders SET status = ?, updated_at_ms = ?,
 				checkout_id = COALESCE(checkout_id, NULLIF(?, '')),
 				payment_intent_id = COALESCE(payment_intent_id, NULLIF(?, '')),
-				checkout_url = NULLIF(?, '')
+				checkout_url = NULLIF(?, ''), charged_cents = ?
 			WHERE id = ?`, status, now.UnixMilli(), event.CheckoutSessionID,
-			event.PaymentIntentID, checkoutURL, event.OrderID); err != nil {
+			event.PaymentIntentID, checkoutURL, charged, event.OrderID); err != nil {
 			return false, err
 		}
 	}
@@ -233,4 +289,31 @@ func (s *sqliteStore) ApplyPaymentEvent(ctx context.Context, event payments.Even
 		return false, err
 	}
 	return true, nil
+}
+
+func (s *sqliteStore) CheckoutBalance(ctx context.Context, ownerID, provider string) ([]payments.Order, bool, error) {
+	var sampleAvailable bool
+	if err := s.db.QueryRowContext(ctx, `SELECT NOT EXISTS (
+		SELECT 1 FROM pours WHERE owner_id = ? AND tier_index = 0)`, ownerID).Scan(&sampleAvailable); err != nil {
+		return nil, false, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+orderColumns+` WHERE id IN (
+		SELECT id FROM (
+			SELECT id, ROW_NUMBER() OVER (PARTITION BY tier_index ORDER BY created_at_ms, id) AS ordinal
+			FROM orders WHERE owner_id = ? AND provider = ? AND status = 'paid' AND consumed_pour_id IS NULL
+		) WHERE ordinal = 1
+	) ORDER BY tier_index`, ownerID, provider)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	credits := make([]payments.Order, 0, MaxTierIndex)
+	for rows.Next() {
+		order, err := scanOrder(rows.Scan)
+		if err != nil {
+			return nil, false, err
+		}
+		credits = append(credits, order)
+	}
+	return credits, sampleAvailable, rows.Err()
 }

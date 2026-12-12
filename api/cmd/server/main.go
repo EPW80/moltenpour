@@ -43,8 +43,8 @@ func main() {
 		return
 	}
 
-	// Paid tiers mint for free while receipt validation is a stub, so the
-	// default refuses them. A deployment that can charge raises this.
+	// Only development can override the legacy mint ceiling. Checkout requires
+	// receipts and has a separate ceiling for issuing new orders.
 	maxTier := clampTierCeiling(envInt("MOLTENPOUR_MAX_TIER", 0, log), log)
 
 	secret := os.Getenv("MOLTENPOUR_SECRET")
@@ -110,7 +110,7 @@ func main() {
 	}
 	if checkout != nil {
 		checkout.Store = store
-		log.Info("sandbox checkout configured", "provider", checkout.Provider.Name(), "maxTierIndex", checkout.MaxTierIndex)
+		log.Info("checkout configured", "provider", checkout.Provider.Name(), "maxTierIndex", checkout.MaxTierIndex)
 	}
 	if cfg.StaticDir != "" {
 		log.Info("serving the app", "dir", cfg.StaticDir)
@@ -207,7 +207,7 @@ func validateProduction(environment, secret string, maxTier int) error {
 		return fmt.Errorf("production requires a private MOLTENPOUR_SECRET")
 	}
 	if maxTier > 0 {
-		return fmt.Errorf("production paid tiers require receipt validation; set MOLTENPOUR_MAX_TIER=0")
+		return fmt.Errorf("production paid tiers use MOLTENPOUR_CHECKOUT_MAX_TIER; set MOLTENPOUR_MAX_TIER=0")
 	}
 	return nil
 }
