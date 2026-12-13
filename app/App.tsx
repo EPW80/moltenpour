@@ -515,6 +515,7 @@ export function App() {
 
       <footer
         className="app-chrome"
+        ref={(el) => { if (el) el.inert = sealing; }}
         style={{
           position: 'relative',
           display: 'flex',
@@ -533,6 +534,18 @@ export function App() {
       >
         <span>All pours final · gratitude non-transferable</span>
         <span>{footerHint}</span>
+        <span>
+          Advertisement ·{' '}
+          <a
+            href="https://sugar-daddy.dev40.workers.dev/"
+            target="_blank"
+            rel="sponsored noreferrer"
+            aria-label="Sugar Daddy (opens in a new tab)"
+            style={{ textDecoration: 'underline' }}
+          >
+            Sugar Daddy
+          </a>
+        </span>
       </footer>
       </div>
 
