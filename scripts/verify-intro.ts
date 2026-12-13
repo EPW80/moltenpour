@@ -220,11 +220,11 @@ try {
     assert.notEqual(await page.$eval('.mp-tier-row', (row) => (row as HTMLElement).style.color), tier, 'shortcuts did not resume');
     const reloadModules: string[] = [];
     page.on('request', (request) => reloadModules.push(request.url()));
-    await page.reload({ waitUntil: 'networkidle0' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.mp-bg canvas');
     assert.equal(await page.$('.mp-skip'), null, 'session reload replayed intro');
     assert(!reloadModules.some((url) => url.includes('/introScene.ts')), 'returning visit imported intro scene');
     assert(await page.evaluate(() => document.activeElement === document.body), 'skipped intro stole focus');
-    await page.waitForSelector('.mp-bg canvas');
     assert.deepEqual(errors, []);
     await page.close();
     console.log(`${width}px: GPU handoff, focus containment, skip, session reload passed`);
