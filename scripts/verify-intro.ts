@@ -12,6 +12,10 @@ declare global {
       resize: Set<EventListenerOrEventListenerObject>;
       keys: Set<EventListenerOrEventListenerObject>;
       backgroundDraws: number;
+      fadeCheck?: {
+        inert: boolean; focused: boolean; view?: string | null; disabled?: string | null;
+        transition: string; tier: string; keyPrevented: boolean;
+      };
     };
     introHarness: { unmount(): void; events: string[] };
   }
@@ -152,6 +156,36 @@ async function assertBlocked(page: Page) {
   })), { inert: true, focused: true, view: 'The ceremony', disabled: 'true' });
 }
 
+async function watchBlockedFade(page: Page, keyName: string) {
+  await page.evaluate((keyName) => {
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    const observer = new MutationObserver(() => {
+      if (dialog.style.opacity !== '0') return;
+      observer.disconnect();
+      const key = new KeyboardEvent('keydown', { key: keyName, bubbles: true, cancelable: true });
+      window.dispatchEvent(key);
+      window.introTrace.fadeCheck = {
+        inert: !!document.querySelector('nav')?.closest('[inert]'),
+        focused: document.querySelector('.mp-skip') === document.activeElement,
+        view: document.querySelector('nav [aria-current="page"]')?.textContent,
+        disabled: document.querySelector('[aria-label="Hold to pour"]')?.getAttribute('aria-disabled'),
+        transition: getComputedStyle(dialog).transitionDuration,
+        tier: document.querySelector<HTMLElement>('.mp-tier-row')!.style.color,
+        keyPrevented: key.defaultPrevented,
+      };
+    });
+    observer.observe(dialog, { attributes: true, attributeFilter: ['style'] });
+  }, keyName);
+}
+
+async function assertBlockedFade(page: Page, ms: number, tier: string, keyPrevented: boolean) {
+  await page.waitForFunction(() => window.introTrace.fadeCheck !== undefined);
+  assert.deepEqual(await page.evaluate(() => window.introTrace.fadeCheck), {
+    inert: true, focused: true, view: 'The ceremony', disabled: 'true',
+    transition: `${ms / 1000}s`, tier, keyPrevented,
+  });
+}
+
 try {
   await server.listen();
   browser = await puppeteer.launch({ executablePath: await findChrome(), args: ['--no-sandbox', '--enable-unsafe-swiftshader'] });
@@ -172,12 +206,10 @@ try {
     assert.equal(await page.$('.mp-bg'), null, 'background mounted during the intro');
     assert(!modules.some((path) => path.endsWith('/MoltenBackground.tsx')), 'background imported before GPU handoff');
     const tier = await page.$eval('.mp-tier-row', (row) => (row as HTMLElement).style.color);
+    await watchBlockedFade(page, 'ArrowDown');
     if (width === 1280) await page.keyboard.press('Escape');
     else await page.click('.mp-skip');
-    await fading(page, 380);
-    await page.keyboard.press('ArrowDown');
-    await assertBlocked(page);
-    assert.equal(await page.$eval('.mp-tier-row', (row) => (row as HTMLElement).style.color), tier, 'shortcut changed tier during fade');
+    await assertBlockedFade(page, 380, tier, false);
     await dismissed(page);
     await lost(page);
     assert(await page.$eval('nav [aria-current="page"]', (button) => button === document.activeElement), 'dismissal did not focus ceremony');
@@ -229,14 +261,14 @@ try {
       await pause(150);
       assert.equal(await page.evaluate(() => window.introTrace.contexts.length), 0, 'late import replaced fallback');
     }
+    const tier = await page.$eval('.mp-tier-row', (row) => (row as HTMLElement).style.color);
+    await watchBlockedFade(page, 'Tab');
     if (mode === 'no-webgl') {
       await page.keyboard.press('Tab');
       await page.keyboard.press('Tab');
       await page.keyboard.press('Enter');
     }
-    await fading(page, mode === 'no-webgl' ? 380 : 650);
-    await page.keyboard.press('Tab');
-    await assertBlocked(page);
+    await assertBlockedFade(page, mode === 'no-webgl' ? 380 : 650, tier, true);
     await dismissed(page);
     assert(await page.$eval('nav [aria-current="page"]', (el) => el === document.activeElement));
     assert.deepEqual(errors, []);
