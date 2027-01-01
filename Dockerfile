@@ -15,6 +15,7 @@ RUN npm ci
 
 COPY tsconfig.json vite.config.ts index.html proof.html ./
 COPY app/ ./app/
+COPY public/ ./public/
 # `npm run build` is `tsc --noEmit && vite build`, so a type error fails the
 # image rather than shipping.
 RUN npm run build

@@ -3,7 +3,44 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>MoltenPour</title>
+    <title>MoltenPour Index — Virtual Molten Metal Pour</title>
+    <meta name="description" content="Pour simulated molten metal to create a sigil. Try the free Sample tier, seal your pour in a private collection and print your Certificate of Waste." />
+    <link rel="canonical" href="https://moltenpour.fly.dev/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="MoltenPour Index" />
+    <meta property="og:url" content="https://moltenpour.fly.dev/" />
+    <meta property="og:title" content="MoltenPour Index — Virtual Molten Metal Pour" />
+    <meta property="og:description" content="Pour simulated molten metal, create a sigil and print your Certificate of Waste." />
+    <meta property="og:image" content="https://moltenpour.fly.dev/sample-sigil.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Sample Certificate of Waste sigil with a molten gold centre and radiating lines." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="MoltenPour Index — Virtual Molten Metal Pour" />
+    <meta name="twitter:description" content="Pour simulated molten metal, create a sigil and print your Certificate of Waste." />
+    <meta name="twitter:image" content="https://moltenpour.fly.dev/sample-sigil.png" />
+    <meta name="twitter:image:alt" content="Sample Certificate of Waste sigil with a molten gold centre and radiating lines." />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://moltenpour.fly.dev/#website",
+            "url": "https://moltenpour.fly.dev/",
+            "name": "MoltenPour Index"
+          },
+          {
+            "@type": "WebPage",
+            "url": "https://moltenpour.fly.dev/",
+            "name": "MoltenPour Index — Virtual Molten Metal Pour",
+            "description": "Pour simulated molten metal, create a sigil and print your Certificate of Waste.",
+            "isPartOf": { "@id": "https://moltenpour.fly.dev/#website" }
+          }
+        ]
+      }
+    </script>
+    <link rel="stylesheet" href="/app/guide.css" />
     <meta name="color-scheme" content="dark" />
     <!-- Inline so there is no asset to ship and no 404 when it is missing. -->
     <link
@@ -12,7 +49,46 @@
     />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="opening">
+        <small>Office of Disbursement</small>
+        <h1>MoltenPour Index</h1>
+        <p>Pour simulated molten metal to create a sigil and a printable Certificate of Waste.</p>
+        <a href="#ceremony">Enter the pouring ceremony</a> · <a href="#guide">How it works</a>
+        <p id="ceremony">Hold the vessel to pour. Release to settle the metal, then choose Complete disbursement to seal the record.</p>
+        <noscript>Enable JavaScript and reload to use the interactive vessel.</noscript>
+      </main>
+    </div>
+    <section class="app-chrome" id="guide" aria-labelledby="guide-title">
+      <h2 id="guide-title">How it works</h2>
+      <div>
+        <article>
+          <h3>What is MoltenPour Index?</h3>
+          <p>MoltenPour Index is an interactive generative art experience. Hold the vessel to pour simulated molten metal. Release it and the metal settles into a sigil, a graphic mark shaped by your pour.</p>
+        </article>
+        <article>
+          <h3>What do I get when I make a pour?</h3>
+          <p>Choose Complete disbursement after the pour settles. The Office records your sigil and a numbered Certificate of Waste in your private collection.</p>
+        </article>
+        <article>
+          <h3>Can I try it for free?</h3>
+          <p>Yes. The Sample tier includes a pour, a sigil and a printable certificate, free of charge. The live checkout limits Sample to one sealed pour per browser collection. The Office classifies every Sample as Common.</p>
+        </article>
+        <article>
+          <h3>How is rarity determined?</h3>
+          <p>Rarity depends on your pour and tier. The Office scores fill, force, how long you pour and how steadily you steer. The tier limits the highest classification you can earn.</p>
+        </article>
+        <article>
+          <h3>Can I print my Certificate of Waste?</h3>
+          <p>Yes. Open a sealed pour in The collection and choose Print on the certificate. Each certificate fits one A4 sheet.</p>
+        </article>
+        <article>
+          <h3>How is my collection saved?</h3>
+          <p>The Office saves sealed pours on the server. A cookie in this browser is your key to the collection. Clearing it or changing browsers leaves you without access to those records.</p>
+        </article>
+      </div>
+      <a href="#ceremony">Return to the pouring ceremony ↑</a>
+    </section>
     <script type="module" src="/app/main.tsx"></script>
   </body>
 </html>

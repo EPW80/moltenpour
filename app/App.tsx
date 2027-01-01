@@ -346,9 +346,10 @@ export function App() {
 
   return (
     <div
+      data-hide-guide={introVisible || sealing || view !== 'ceremony' || undefined}
       style={{
         position: 'relative',
-        minHeight: '100%',
+        minHeight: '100vh',
         boxSizing: 'border-box',
         background: APP_GROUND,
         color: COLOR.goldBody,
@@ -443,8 +444,14 @@ export function App() {
               textShadow: `0 0 44px ${COLOR.ruleActive}`,
             }}
           >
-            The Molten Pour
+            MoltenPour Index
           </h1>
+          {view === 'ceremony' && (
+            <p style={{ margin: 0, maxWidth: '64ch', fontSize: 14, lineHeight: 1.5 }}>
+              Pour simulated molten metal to create a sigil and a printable Certificate of Waste.{' '}
+              <a className="guide-link" href="#guide">How it works</a>
+            </p>
+          )}
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 10, fontSize: 11, letterSpacing: '2.6px', textTransform: 'uppercase', color: COLOR.goldLabel, whiteSpace: 'nowrap' }}>
@@ -453,7 +460,8 @@ export function App() {
             <span style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 14, height: 14, border: `1px solid ${COLOR.ruleActive}`, borderRadius: '50%' }}>
               <span className="mp-breathe" style={{ width: 4, height: 4, borderRadius: '50%', background: accent }} />
             </span>
-            <span>{view === 'ceremony' ? STATUS_LINE[phase] : 'Live · register open'}</span>
+            <span>{view !== 'ceremony' ? 'Live · register open' :
+              configState === 'loading' ? 'Checking tiers…' : STATUS_LINE[phase]}</span>
           </span>
           <span style={{ fontFamily: FONT.display, fontStyle: 'italic', fontSize: 15, letterSpacing: '.5px', textTransform: 'none', color: COLOR.goldFaint }}>
             rev. vii — mmxxvi
@@ -466,7 +474,7 @@ export function App() {
           The ceremony
         </Tab>
         <Tab disabled={sealing} active={view === 'collection'} onClick={() => setView('collection')}>
-          The collection{collectionSummary && ` · ${collectionSummary.count}`}
+          The collection · {collectionSummary?.count ?? '—'}
         </Tab>
         {current && (
           <Tab disabled={sealing} active={view === 'certificate'} onClick={() => setView('certificate')}>
@@ -475,7 +483,7 @@ export function App() {
         )}
       </nav>
 
-      <main ref={(el) => { if (el) el.inert = sealing; }} style={{ position: 'relative', paddingTop: 'clamp(20px, 2.6vw, 32px)' }}>
+      <main id="ceremony" tabIndex={-1} ref={(el) => { if (el) el.inert = sealing; }} style={{ position: 'relative', paddingTop: 'clamp(20px, 2.6vw, 32px)' }}>
         <div hidden={view !== 'ceremony'}>
           {recoveredDraft ? (
             <section aria-labelledby="saved-pour-heading" style={{ border: `1px solid ${COLOR.ruleMid}`, borderRadius: RADIUS.panel, padding: 24 }}>
@@ -488,8 +496,10 @@ export function App() {
             </section>
           ) : (
             <>
-              {configState === 'loading' && <p role="status">Checking available tiers…</p>}
               {configState === 'error' && <p role="alert">Available tiers could not be loaded. <button type="button" onClick={() => void loadConfig()}>Retry availability</button></p>}
+              {requiresTiltPermission && (introVisible || configState === 'loading') && (
+                <div aria-hidden="true" style={{ height: 56 }} />
+              )}
               {requiresTiltPermission && !introVisible && configState === 'ready' && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', alignItems: 'center', marginBottom: 12 }}>
                   <button

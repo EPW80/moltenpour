@@ -1,0 +1,54 @@
+/* The opening is replaced on mount. The guide stays in the document. */
+body {
+  margin: 0;
+  background: #0c070f;
+}
+
+#root:has([data-hide-guide]) + #guide {
+  display: none;
+}
+
+body:has(#guide) #root {
+  height: auto;
+}
+
+.opening, #guide {
+  max-width: 74rem;
+  margin: auto;
+  padding: clamp(20px, 5vw, 64px);
+  color: #e6ca91;
+  font: 1rem/1.6 Georgia, serif;
+}
+
+.opening small, #guide h3 {
+  color: #f5d67a;
+  font: 0.875rem/1.5 ui-monospace, monospace;
+}
+
+.opening small {
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+}
+
+.opening h1, #guide h2 {
+  color: #fff0ca;
+  font: 400 clamp(2rem, 5vw, 3.5rem)/1.1 Georgia, serif;
+  margin: 0.5em 0;
+}
+
+#guide > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  gap: 1rem 2rem;
+  margin-bottom: 1rem;
+}
+
+#guide article {
+  border-top: 1px solid #624625;
+}
+
+.opening a, #guide a, a.guide-link {
+  color: #f5d67a;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}

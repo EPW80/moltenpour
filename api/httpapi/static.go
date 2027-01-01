@@ -16,41 +16,23 @@ import (
 // SameSite=None and credentialed fetches — three ways for a visitor's
 // collection to silently become someone else's or nobody's.
 
-// staticHandler serves dir, falling back to index.html for paths that name no
-// file. Vite emits two real entry documents (index.html and proof.html) plus
-// content-hashed assets, so the fallback exists for refreshes and stray paths
-// only — proof.html still resolves as itself.
+// All ceremony views and checkout returns use /. Only serve real files
+// elsewhere, never a directory listing or a successful SPA fallback.
 func staticHandler(dir string) http.Handler {
 	files := http.FileServer(http.Dir(dir))
-	index := filepath.Join(dir, "index.html")
-
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		clean := path.Clean("/" + r.URL.Path)
-
-		// Content-hashed, so the name changes whenever the bytes do. Everything
-		// else is either an entry document or the fallback, and a cached
-		// index.html pointing at last deploy's assets is a blank page.
+		w.Header().Set("Cache-Control", "no-cache")
+		if clean == "/proof.html" || ((clean == "/" || clean == "/index.html") && r.URL.RawQuery != "") {
+			w.Header().Set("X-Robots-Tag", "noindex")
+			w.Header().Set("Cache-Control", "private, no-store")
+		}
+		if r.URL.Path != clean || !fileExists(dir, clean) {
+			http.NotFound(w, r)
+			return
+		}
 		if strings.HasPrefix(clean, "/assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		} else {
-			w.Header().Set("Cache-Control", "no-cache")
-		}
-
-		if r.Method == http.MethodGet || r.Method == http.MethodHead {
-			if !fileExists(dir, clean) {
-				// A missing asset is a broken deploy, not a route. Answering it
-				// with index.html would hand JavaScript a page of HTML and turn a
-				// 404 into a syntax error somewhere else entirely.
-				if strings.HasPrefix(clean, "/assets/") {
-					// Not immutable: a year-long cache on a miss would pin the
-					// broken deploy in the visitor's browser past the fix.
-					w.Header().Set("Cache-Control", "no-cache")
-					http.NotFound(w, r)
-					return
-				}
-				http.ServeFile(w, r, index)
-				return
-			}
 		}
 		files.ServeHTTP(w, r)
 	})

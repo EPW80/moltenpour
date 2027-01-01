@@ -88,16 +88,13 @@ func TestStaticServingDoesNotShadowTheAPI(t *testing.T) {
 		wantCache string
 	}{
 		{"root serves the app", "/", 200, "MoltenPour", "no-cache"},
-		{
-			// Vite builds proof.html as its own entry; it must stay itself
-			// rather than disappearing into the fallback.
-			"the proof sheet is a real document", "/proof.html", 200, "proof", "no-cache",
-		},
-		{
-			// No client router — every view is state — so this only covers
-			// refreshes and stray links.
-			"an unknown path falls back to the app", "/collection", 200, "MoltenPour", "no-cache",
-		},
+		{"proof sheet", "/proof.html", 200, "proof", "private, no-store"},
+		{"proof record", "/proof.html?record=test", 200, "proof", "private, no-store"},
+		{"checkout success", "/?checkout=success&order=test", 200, "MoltenPour", "private, no-store"},
+		{"checkout cancellation", "/?checkout=cancel&order=test", 200, "MoltenPour", "private, no-store"},
+		{"collection is in-app only", "/collection", 404, "", "no-cache"},
+		{"unknown page", "/missing", 404, "", "no-cache"},
+		{"no directory listing", "/assets/", 404, "", "no-cache"},
 		{
 			// Content-hashed, so the name changes whenever the bytes do.
 			"assets are immutable", "/assets/index-abc123.js", 200, "export default 1",
@@ -117,6 +114,10 @@ func TestStaticServingDoesNotShadowTheAPI(t *testing.T) {
 			w := v.do(http.MethodGet, tc.path, "")
 			if w.Code != tc.wantCode {
 				t.Fatalf("got %d, want %d", w.Code, tc.wantCode)
+			}
+			wantNoIndex := strings.HasPrefix(tc.path, "/api/") || tc.wantCache == "private, no-store"
+			if got := w.Header().Get("X-Robots-Tag"); (got == "noindex") != wantNoIndex {
+				t.Errorf("X-Robots-Tag = %q, want noindex = %v", got, wantNoIndex)
 			}
 			if tc.wantBody != "" && !strings.Contains(w.Body.String(), tc.wantBody) {
 				t.Errorf("body %q does not contain %q", w.Body.String(), tc.wantBody)

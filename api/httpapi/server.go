@@ -99,7 +99,12 @@ func (s *Server) Routes() http.Handler {
 		// Least specific pattern, so every /api route above still wins.
 		mux.Handle("/", staticHandler(s.cfg.StaticDir))
 	}
-	return s.middleware(mux)
+	return s.middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("X-Robots-Tag", "noindex")
+		}
+		mux.ServeHTTP(w, r)
+	}))
 }
 
 // handleConfig advertises Checkout separately from the legacy mint ceiling.
