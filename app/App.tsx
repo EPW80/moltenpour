@@ -129,6 +129,12 @@ export function App() {
   const [checkoutReturn, setCheckoutReturn] = useState(readCheckoutReturn);
   const checkoutActive = checkoutCeiling !== undefined;
   const [configState, setConfigState] = useState<'loading' | 'ready' | 'error'>('loading');
+  // Keep the decision when PourScreen remounts after a pour is cleared.
+  const [tiltPermission, setTiltPermission] = useState<'idle' | 'pending' | 'granted' | 'unavailable'>('idle');
+  const orientation = typeof window === 'undefined' ? undefined : window.DeviceOrientationEvent as
+    (typeof DeviceOrientationEvent & { requestPermission?: () => Promise<string> }) | undefined;
+  const requiresTiltPermission = typeof orientation?.requestPermission === 'function';
+  const tiltEnabled = !!orientation && (!requiresTiltPermission || tiltPermission === 'granted');
   const [collectionState, setCollectionState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [collectionNotice, setCollectionNotice] = useState<string | null>(null);
   const [collectionSummary, setCollectionSummary] = useState<CollectionSummary>();
@@ -318,6 +324,19 @@ export function App() {
   const checkoutNotice = checkoutActive && !poured && tierIndex === 0 && balance?.sampleAvailable === false
     ? 'This browser has already sealed its Sample.' : null;
 
+  const canEnableTilt = tiltPermission === 'idle' && view === 'ceremony' && !introVisible &&
+    !sealing && configState === 'ready' && !poured;
+  const enableTilt = async () => {
+    if (!canEnableTilt || !orientation?.requestPermission) return;
+    setTiltPermission('pending');
+    try {
+      const permission = await orientation.requestPermission();
+      setTiltPermission(permission === 'granted' ? 'granted' : 'unavailable');
+    } catch {
+      setTiltPermission('unavailable');
+    }
+  };
+
   const footerHint =
     view !== 'ceremony'
       ? 'All disbursements are irreversible'
@@ -471,10 +490,37 @@ export function App() {
             <>
               {configState === 'loading' && <p role="status">Checking available tiers…</p>}
               {configState === 'error' && <p role="alert">Available tiers could not be loaded. <button type="button" onClick={() => void loadConfig()}>Retry availability</button></p>}
+              {requiresTiltPermission && !introVisible && configState === 'ready' && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', alignItems: 'center', marginBottom: 12 }}>
+                  <button
+                    type="button"
+                    aria-disabled={!canEnableTilt}
+                    onClick={() => void enableTilt()}
+                    style={{
+                      minHeight: 44,
+                      padding: '0 14px',
+                      font: 'inherit',
+                      color: canEnableTilt ? COLOR.goldCream : COLOR.goldFaint,
+                      background: 'transparent',
+                      border: `1px solid ${COLOR.ruleMid}`,
+                      borderRadius: RADIUS.button,
+                      cursor: canEnableTilt ? 'pointer' : 'default',
+                    }}
+                  >
+                    Enable tilt steering
+                  </button>
+                  <span role="status">
+                    {tiltPermission === 'pending' && 'Waiting for tilt permission…'}
+                    {tiltPermission === 'granted' && 'Tilt steering enabled.'}
+                    {tiltPermission === 'unavailable' && 'Tilt unavailable. Use pointer steering.'}
+                  </span>
+                </div>
+              )}
               <PourScreen
                 key={draftGeneration}
                 active={view === 'ceremony' && !introBusy}
                 enabled={configState === 'ready' && !introVisible}
+                tiltEnabled={tiltEnabled}
                 tierIndex={tierIndex}
                 onTierIndex={setTierIndex}
                 tierOptions={tierOptions}
