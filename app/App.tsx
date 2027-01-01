@@ -22,6 +22,7 @@ import { TIERS } from './ceremony/tiers';
 import { PourScreen, type Phase } from './ceremony/PourScreen';
 import { APP_GROUND, COLOR, COLUMN_RULE, FONT, RARITY_PRESENTATION, RADIUS } from './design/tokens';
 import { useIsWide } from './design/viewport';
+import { hasWebGL2 } from './design/webgl';
 import { readSettledDraft, writeSettledDraft } from './pour/settledDraft';
 import { Intro, introInitial } from './intro/Intro';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -98,6 +99,7 @@ export function App() {
   // Rendering resumes at fade start; interaction waits until the overlay is gone.
   const [introBusy, setIntroBusy] = useState(() => introInitial() !== 'done');
   const [introVisible, setIntroVisible] = useState(introBusy);
+  const [showDecorativeGround, setShowDecorativeGround] = useState(false);
   const wasIntroVisible = useRef(introVisible);
   const navRef = useRef<HTMLElement>(null);
 
@@ -106,6 +108,15 @@ export function App() {
       navRef.current?.querySelector<HTMLButtonElement>('[aria-current="page"]')?.focus({ preventScroll: true });
     }
     wasIntroVisible.current = introVisible;
+  }, [introVisible]);
+
+  useEffect(() => {
+    if (introVisible) return;
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const updateGround = () => setShowDecorativeGround(!motion.matches && hasWebGL2());
+    motion.addEventListener('change', updateGround);
+    updateGround();
+    return () => motion.removeEventListener('change', updateGround);
   }, [introVisible]);
 
   const [tierIndex, setTierIndex] = useState(0);
@@ -325,7 +336,7 @@ export function App() {
         fontFamily: FONT.instrument,
       }}
     >
-      {!introVisible && view !== 'certificate' && (
+      {!introVisible && showDecorativeGround && view !== 'certificate' && (
         <ErrorBoundary fallback={null}>
           <Suspense fallback={null}>
             <MoltenBackground dimmed={phase === 'pouring'} />

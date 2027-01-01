@@ -10,12 +10,13 @@
  *
  * Gating is decided synchronously before first paint (introInitial) so the
  * homepage never flashes underneath. The scene itself loads on demand via a
- * dynamic import, so returning visitors never download Three.js; onBusyChange
- * lets the shell pause its own WebGL rig while this one runs.
+ * dynamic import. Returning sessions skip this scene, and onBusyChange lets
+ * the shell pause its own WebGL rig while the intro runs.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { APP_GROUND, COLOR, FONT, GRAIN_URL } from '../design/tokens';
+import { hasWebGL2 } from '../design/webgl';
 import type { IntroFrameData, IntroSceneHandle } from './introScene';
 
 export type IntroPhase = 'pending' | 'static' | 'done';
@@ -40,20 +41,6 @@ export function introInitial(): IntroPhase {
 
 function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-/** Probe a throwaway context, then drop it so the real one is unobstructed. */
-function hasWebGL(): boolean {
-  try {
-    const c = document.createElement('canvas');
-    const gl = c.getContext('webgl2') || c.getContext('webgl');
-    if (!gl) return false;
-    const lose = gl.getExtension('WEBGL_lose_context');
-    if (lose) lose.loseContext();
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** Set an overlay element's reveal (opacity + the 8–10 px rise). */
@@ -192,7 +179,7 @@ export function Intro({ onBusyChange, onDismiss }: {
       };
       window.addEventListener('keydown', onKey);
 
-      if (prefersReducedMotion() || !hasWebGL()) {
+      if (prefersReducedMotion() || !hasWebGL2()) {
         playStatic();
         return;
       }

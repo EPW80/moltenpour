@@ -1,7 +1,10 @@
 /** Intro regressions in a real browser, with isolated sessions and no real ledger. */
 import assert from 'node:assert/strict';
-import { createServer } from 'vite';
-import puppeteer, { type Page } from 'puppeteer-core';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { build, createServer, preview } from 'vite';
+import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 import { findChrome } from './chrome';
 
 declare global {
@@ -186,6 +189,85 @@ async function assertBlockedFade(page: Page, ms: number, tier: string, keyPreven
   });
 }
 
+async function verifyProductionLoading(browser: Browser) {
+  const outDir = await mkdtemp(join(tmpdir(), 'moltenpour-intro-'));
+  let production: Awaited<ReturnType<typeof preview>> | undefined;
+  try {
+    await build({ build: { outDir }, logLevel: 'error' });
+    production = await preview({ build: { outDir }, preview: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
+    const address = production.httpServer.address();
+    assert(address && typeof address !== 'string');
+    const url = `http://127.0.0.1:${address.port}/`;
+    const motion = (page: Page, value: 'reduce' | 'no-preference') =>
+      page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value }]);
+
+    for (const mode of ['normal', 'reduced', 'no-webgl', 'webgl1'] as const) {
+      const page = await browser.newPage();
+      const graphicsRequests: string[] = [];
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(String(error)));
+      await page.setCacheEnabled(false);
+      if (mode === 'reduced') await motion(page, 'reduce');
+      if (mode === 'no-webgl' || mode === 'webgl1') {
+        await page.evaluateOnNewDocument((mode) => {
+          const getContext = HTMLCanvasElement.prototype.getContext;
+          HTMLCanvasElement.prototype.getContext = function(type: string, ...args: unknown[]) {
+            if (type === 'webgl2' || (mode === 'no-webgl' && type === 'webgl')) return null;
+            return Reflect.apply(getContext, this, [type, ...args]);
+          } as typeof getContext;
+        }, mode);
+      }
+      await page.setRequestInterception(true);
+      page.on('request', (request) => {
+        const path = new URL(request.url()).pathname;
+        const graphics = path.match(/^\/assets\/(introScene|MoltenBackground|three\.module)-/);
+        if (graphics) graphicsRequests.push(graphics[1]);
+        const response = path === '/api/config' ? { maxTierIndex: 0 } :
+          path === '/api/pours' ? { records: [], summary: { count: 0, totalCents: 0 } } : undefined;
+        void (response
+          ? request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(response) })
+          : request.continue()).catch((error) => errors.push(String(error)));
+      });
+      await page.goto(url, { waitUntil: 'domcontentloaded' });
+      if (mode === 'normal') {
+        await started(page);
+        assert.deepEqual(graphicsRequests.slice().sort(), ['introScene', 'three.module']);
+        await dismissed(page);
+        await page.waitForSelector('.mp-bg canvas');
+        assert.deepEqual(graphicsRequests.slice().sort(), ['MoltenBackground', 'introScene', 'three.module']);
+        graphicsRequests.length = 0;
+        await page.reload({ waitUntil: 'networkidle0' });
+        await page.waitForSelector('.mp-bg canvas');
+        assert.deepEqual(graphicsRequests.slice().sort(), ['MoltenBackground', 'three.module']);
+        assert.equal(await page.$('.mp-skip'), null);
+
+        await motion(page, 'reduce');
+        await page.waitForSelector('.mp-bg', { hidden: true });
+        await motion(page, 'no-preference');
+        await page.waitForSelector('.mp-bg canvas');
+        assert.equal(await page.$('.mp-skip'), null);
+        assert.deepEqual(graphicsRequests.slice().sort(), ['MoltenBackground', 'three.module']);
+      } else {
+        await staticFallback(page);
+        await dismissed(page);
+        await page.waitForNetworkIdle();
+        assert.equal(await page.$('.mp-bg'), null);
+        assert.deepEqual(graphicsRequests, [], `${mode} fetched a graphics chunk`);
+        if (mode === 'webgl1') {
+          assert(await page.$eval('[aria-label="Hold to pour"] canvas', (canvas) => !!(canvas as HTMLCanvasElement).getContext('webgl')),
+            'the WebGL1 case should still have a lit vessel');
+        }
+      }
+      assert.deepEqual(errors, []);
+      await page.close();
+      console.log(`production ${mode}: graphics requests and fallback behavior passed`);
+    }
+  } finally {
+    await production?.close();
+    await rm(outDir, { recursive: true, force: true });
+  }
+}
+
 try {
   await server.listen();
   browser = await puppeteer.launch({ executablePath: await findChrome(), args: ['--no-sandbox', '--enable-unsafe-swiftshader'] });
@@ -325,6 +407,7 @@ try {
     await page.close();
     console.log(`late import after ${unmount ? 'unmount' : 'skip'}: no scene or orphaned work`);
   }
+  await verifyProductionLoading(browser);
 } finally {
   await browser?.close();
   await server.close();
