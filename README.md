@@ -4,6 +4,9 @@ Pay to pour molten metal down the screen and keep the splatter it leaves. One
 purchase yields three artifacts: the **sigil**, the **Certificate of Waste**, and
 the **collection entry**.
 
+See [Contributing](CONTRIBUTING.md) for review and release practices and
+[Security](SECURITY.md) for private vulnerability reporting.
+
 ## Running it
 
 ```bash
@@ -142,6 +145,7 @@ agree. `api/pour/prices_test.go` pins the two tables to each other.
 ## Verifying
 
 ```bash
+npm run preflight              # checks relative Markdown links and pinned workflow actions
 npm run typecheck
 npm test                       # includes the TS↔corpus and geometry invariants
 npm run gencorpus && git diff --exit-code api/sigil/testdata/corpus.json
@@ -149,6 +153,7 @@ go vet ./api/... && go test -race ./api/...
 go run ./api/cmd/server -audit ./moltenpour.db   # escalation rates; exits 1 on alarm
 npm run verify:certificate     # renders and measures the A4 sheet, needs Chrome
 npm run verify:journeys        # desktop/mobile browser regressions, needs Chrome
+npm run verify:intro           # intro lifecycle and production loading, needs Chrome
 ```
 
 The audit is the accepted-risk note's review mechanism in one command: it aggregates
