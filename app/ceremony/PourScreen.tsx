@@ -96,6 +96,7 @@ const LABEL_11: React.CSSProperties = {
 type Props = {
   active: boolean;
   enabled: boolean;
+  tiltEnabled: boolean;
   tierIndex: number;
   onTierIndex: (index: number) => void;
   tierOptions: number[];
@@ -119,6 +120,7 @@ type Props = {
 export function PourScreen({
   active,
   enabled,
+  tiltEnabled,
   tierIndex,
   onTierIndex,
   tierOptions,
@@ -413,46 +415,15 @@ export function PourScreen({
     wakeRef.current();
   }, [active, tierIndex, closeStream]);
 
-  // Real device tilt where available; pointer steering covers unsupported or
-  // denied sensors. Permission requests run on click, after touch activation.
   useEffect(() => {
-    const orientation = window.DeviceOrientationEvent as (typeof DeviceOrientationEvent & {
-      requestPermission?: () => Promise<"granted" | "denied" | "default">;
-    }) | undefined;
-    if (!orientation) return;
-
+    if (!tiltEnabled) return;
     const onOrient = (e: DeviceOrientationEvent) => {
       if (typeof e.gamma === "number")
         leanRef.current = Math.max(-1, Math.min(1, e.gamma / 45));
     };
-    let attached = false;
-    let disposed = false;
-    const attach = () => {
-      if (disposed || attached) return;
-      attached = true;
-      window.addEventListener("deviceorientation", onOrient);
-    };
-
-    const onFirstGesture = async () => {
-      window.removeEventListener("click", onFirstGesture);
-      try {
-        if (await orientation.requestPermission?.() === "granted") attach();
-      } catch {
-        // Denied or unavailable: continue with pointer steering.
-      }
-    };
-    if (typeof orientation.requestPermission === "function") {
-      window.addEventListener("click", onFirstGesture);
-    } else {
-      attach();
-    }
-
-    return () => {
-      disposed = true;
-      window.removeEventListener("click", onFirstGesture);
-      if (attached) window.removeEventListener("deviceorientation", onOrient);
-    };
-  }, []);
+    window.addEventListener("deviceorientation", onOrient);
+    return () => window.removeEventListener("deviceorientation", onOrient);
+  }, [tiltEnabled]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

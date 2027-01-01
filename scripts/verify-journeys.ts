@@ -21,30 +21,41 @@ const waitText = (page: Page, text: string) => page.waitForFunction((t) => (docu
 const waitSettled = (page: Page) => page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent?.includes('Complete disbursement') && !b.disabled));
 const drops = (page: Page) => page.evaluate(() => Number((document.body.textContent ?? '').match(/(\d+) drops/)?.[1]));
 
+declare global {
+  interface Window {
+    orientationTrace: {
+      permissions: boolean[];
+      listeners: number;
+      finish?: () => void;
+    };
+  }
+}
+
 try {
   await server.listen();
   browser = await puppeteer.launch({ executablePath: await findChrome(), args: ['--no-sandbox', '--enable-unsafe-swiftshader'] });
-  // Exercise unsupported sensors and permission-gated touch without Puppeteer's
-  // element helpers, whose evaluation can itself grant user activation.
-  for (const touch of [false, true]) {
+  for (const mode of ['unsupported', 'direct', 'granted', 'denied', 'rejected'] as const) {
     const page = await browser.newPage();
-    await page.setViewport({ width: 390, height: 900, isMobile: touch, hasTouch: touch });
+    await page.setViewport({ width: 390, height: 900, isMobile: true, hasTouch: true });
+    await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
     const errors: string[] = [];
-    const backgrounds: string[] = [];
     page.on('pageerror', (err) => errors.push(String(err)));
-    await page.evaluateOnNewDocument((needsPermission) => {
-      sessionStorage.setItem('molten-pour:intro-seen', '1');
-      const trace = { permissions: [] as boolean[], listeners: 0 };
-      (window as unknown as { orientationTrace: typeof trace }).orientationTrace = trace;
+    await page.evaluateOnNewDocument((mode) => {
+      const trace: Window['orientationTrace'] = { permissions: [], listeners: 0 };
+      window.orientationTrace = trace;
       Object.defineProperty(window, 'DeviceOrientationEvent', {
         configurable: true,
-        value: needsPermission ? class {
+        value: mode === 'unsupported' ? undefined : mode === 'direct' ? class {} : class {
           static requestPermission() {
-            const active = navigator.userActivation.isActive;
-            trace.permissions.push(active);
-            return active ? Promise.resolve('granted') : Promise.reject(new Error('No user activation'));
+            trace.permissions.push(navigator.userActivation.isActive);
+            return new Promise<string>((resolve, reject) => {
+              trace.finish = () => {
+                if (mode === 'rejected') reject(new Error('Sensor unavailable'));
+                else resolve(mode);
+              };
+            });
           }
-        } : undefined,
+        },
       });
       const add = window.addEventListener;
       const remove = window.removeEventListener;
@@ -56,31 +67,61 @@ try {
         if (type === 'deviceorientation') trace.listeners--;
         return remove.call(this, type, ...args);
       };
-    }, touch);
+    }, mode);
     await page.setRequestInterception(true);
     page.on('request', (request) => {
       const path = new URL(request.url()).pathname;
-      if (path.endsWith('/MoltenBackground.tsx')) backgrounds.push(path);
       void (path.startsWith('/api/')
         ? request.respond({ status: 200, contentType: 'application/json', body: path === '/api/config' ? '{"maxTierIndex":0}' : '{"records":[],"summary":{"count":0,"totalCents":0}}' })
         : request.continue()).catch((err) => errors.push(String(err)));
     });
-    await page.goto('http://localhost:5201/', { waitUntil: 'networkidle0' });
-    assert.equal(backgrounds.length, 1, 'background must load automatically when the intro is already seen');
-    if (touch) {
-      assert.deepEqual(await page.evaluate(() => (window as unknown as { orientationTrace: { permissions: boolean[] } }).orientationTrace.permissions), [], 'automatic background must not request sensor permission');
-    }
-    if (touch) await page.touchscreen.tap(20, 20);
-    else await page.mouse.click(20, 20);
-    if (touch) {
-      await page.waitForFunction(() => (window as unknown as { orientationTrace: { listeners: number } }).orientationTrace.listeners === 1);
-      assert.deepEqual(await page.evaluate(() => (window as unknown as { orientationTrace: { permissions: boolean[] } }).orientationTrace.permissions), [true]);
+    await page.goto('http://localhost:5201/', { waitUntil: 'domcontentloaded' });
+    const skip = await page.waitForSelector('.mp-skip');
+    assert.deepEqual(await page.evaluate(() => window.orientationTrace.permissions), [], 'load prompted for tilt');
+    await skip!.tap();
+    await page.waitForSelector('.mp-skip', { hidden: true });
+    assert.deepEqual(await page.evaluate(() => window.orientationTrace.permissions), [], 'Skip intro prompted for tilt');
+    await click(page, 'The collection');
+    await click(page, 'The ceremony');
+    assert.deepEqual(await page.evaluate(() => window.orientationTrace.permissions), [], 'navigation prompted for tilt');
+
+    const pourByTouch = async () => {
+      const vessel = await page.waitForSelector('[aria-label="Hold to pour"][aria-disabled="false"]', { visible: true });
+      await vessel!.scrollIntoView();
+      const bounds = (await vessel!.boundingBox())!;
+      const x = bounds.x + bounds.width / 2;
+      const y = bounds.y + bounds.height / 2;
+      await page.touchscreen.touchStart(x, y);
+      await pause(450);
+      await page.touchscreen.touchMove(x + 20, y);
+      await page.touchscreen.touchEnd();
+      await waitSettled(page);
+      assert(await drops(page) > 0, 'pointer pour had no droplets');
+      await click(page, 'Discard');
+      await waitText(page, 'Live · vessel ready');
+    };
+    await pourByTouch();
+    assert.deepEqual(await page.evaluate(() => window.orientationTrace.permissions), [], 'pouring prompted for tilt');
+
+    if (mode === 'unsupported' || mode === 'direct') {
+      assert.equal(await page.evaluate(() => window.orientationTrace.listeners), mode === 'direct' ? 1 : 0);
+      assert.equal(await page.evaluate(() => [...document.querySelectorAll('button')].some((el) => el.textContent === 'Enable tilt steering')), false);
     } else {
-      await page.mouse.click(20, 20);
+      const enableTilt = await button(page, 'Enable tilt steering');
+      await enableTilt.focus();
+      await page.keyboard.press('Enter');
+      await waitText(page, 'Waiting for tilt permission');
+      assert.equal(await enableTilt.evaluate((el) => el.getAttribute('aria-disabled')), 'true');
+      await page.keyboard.press('Enter');
+      assert.deepEqual(await page.evaluate(() => window.orientationTrace.permissions), [true], 'tilt action must request once with activation');
+      await page.evaluate(() => window.orientationTrace.finish?.());
+      await waitText(page, mode === 'granted' ? 'Tilt steering enabled' : 'Tilt unavailable');
+      await page.waitForFunction((expected) => window.orientationTrace.listeners === expected, {}, mode === 'granted' ? 1 : 0);
+      if (mode !== 'granted') await pourByTouch();
     }
     assert.deepEqual(errors, [], 'orientation fallback threw a browser error');
     await page.close();
-    console.log(`${touch ? 'touch permission' : 'unavailable sensors'}: automatic background and gesture-gated orientation passed`);
+    console.log(`${mode}: tilt permission and pointer steering passed`);
   }
   for (const width of [1280, 390]) {
     const page = await browser.newPage();
