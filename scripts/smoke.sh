@@ -8,8 +8,8 @@
 #   ./scripts/smoke.sh                       # builds and starts its own server
 #   ./scripts/smoke.sh http://127.0.0.1:8787 # checks one that is already running
 #
-# With no argument it serves an in-memory ledger on :8791 and stops it on exit,
-# so it never touches moltenpour.db. Needs go and curl.
+# With no argument it serves an in-memory ledger on an OS-assigned loopback
+# port. It also checks the audit against a temporary empty ledger.
 set -eu
 
 fail() { echo "smoke: FAIL: $*" >&2; exit 1; }
@@ -22,28 +22,55 @@ num() { sed -n "s/.*\"$1\":\([0-9]*\).*/\1/p" "$2" | head -n 1; }
 
 dir="$(mktemp -d)"
 pid=""
+stop_server() {
+  if [ -n "$pid" ]; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    pid=""
+  fi
+}
 cleanup() {
-  [ -n "$pid" ] && kill "$pid" 2>/dev/null && wait "$pid" 2>/dev/null || true
+  stop_server
   rm -rf "$dir"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+wait_ready() {
+  for _ in $(seq 1 50); do
+    if [ -n "$pid" ]; then
+      kill -0 "$pid" 2>/dev/null || { cat "$log" >&2; fail "server exited before it was ready"; }
+      # Trust only the address reported by this child after its successful bind.
+      bound="$(sed -n 's/.* msg=listening addr=\([^ ]*\).*/\1/p' "$log")"
+      if [ -n "$bound" ]; then base="http://$bound"; fi
+    fi
+    if [ -n "$base" ] && curl --max-time 2 -fsS -o /dev/null "$base/api/ready" 2>/dev/null; then
+      if [ -z "$pid" ] || kill -0 "$pid" 2>/dev/null; then return; fi
+    fi
+    sleep 0.2
+  done
+  if [ -n "$pid" ]; then cat "$log" >&2; fi
+  fail "/api/ready never answered 200"
+}
+
+start_server() {
+  log="$2"
+  base=""
+  : >"$log"
+  "$dir/server" -addr 127.0.0.1:0 -db "$1" >>"$log" 2>&1 &
+  pid=$!
+  wait_ready
+}
 
 base="${1:-}"
 if [ -z "$base" ]; then
-  base="http://127.0.0.1:8791"
   (cd api && go build -o "$dir/server" ./cmd/server)
-  "$dir/server" -addr 127.0.0.1:8791 -db :memory: >"$dir/server.log" 2>&1 &
-  pid=$!
+  start_server :memory: "$dir/server.log"
+else
+  wait_ready
 fi
 
-# /api/ready asks the ledger, so a 200 here means the store opened and can be read.
-ready=""
-for _ in $(seq 1 50); do
-  if curl -fsS -o /dev/null "$base/api/ready" 2>/dev/null; then ready=1; break; fi
-  [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null && { cat "$dir/server.log" >&2; fail "server exited before it was ready"; }
-  sleep 0.2
-done
-[ -n "$ready" ] || { [ -f "$dir/server.log" ] && cat "$dir/server.log" >&2; fail "/api/ready never answered 200"; }
 echo "smoke: ready"
 
 jar="$dir/jar"
@@ -85,19 +112,21 @@ code="$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/pours/$id")"
 [ "$code" = 404 ] || fail "a stranger got $code for someone else's pour, expected 404"
 echo "smoke: owner-scoped"
 
-# The audit reads a FILE ledger. Create one schema-only by briefly serving it,
-# then audit it read-only and expect a clean exit — a `pours` line proves the
-# flag reached the ledger, and the rates cannot divide by zero on an empty one.
+# Briefly serve a schema-only file ledger, then require a clean read-only audit
+# with a report of zero pours. Run this only with the locally built binary.
 if [ -x "$dir/server" ]; then
+  stop_server
   audit_db="$dir/audit.db"
-  "$dir/server" -db "$audit_db" -addr 127.0.0.1:8793 >"$dir/audit.log" 2>&1 &
-  audit_pid=$!
-  for _ in $(seq 1 50); do
-    curl -fsS -o /dev/null "http://127.0.0.1:8793/api/ready" 2>/dev/null && break
-    sleep 0.1
-  done
-  kill "$audit_pid" 2>/dev/null && wait "$audit_pid" 2>/dev/null || true
-  "$dir/server" -audit "$audit_db" | grep -q "^pours " || { echo "audit of an empty ledger failed:"; "$dir/server" -audit "$audit_db"; fail "audit did not report"; }
+  start_server "$audit_db" "$dir/audit.log"
+  stop_server
+  if ! audit_report="$("$dir/server" -audit "$audit_db" 2>&1)"; then
+    printf '%s\n' "$audit_report" >&2
+    fail "audit of the empty ledger exited unsuccessfully"
+  fi
+  if ! printf '%s\n' "$audit_report" | grep -Eq '^pours[[:space:]]+0$'; then
+    printf '%s\n' "$audit_report" >&2
+    fail "audit did not report zero pours"
+  fi
   echo "smoke: audit"
 fi
 
