@@ -85,7 +85,7 @@ try {
   for (const width of [1280, 390]) {
     const page = await browser.newPage();
     await page.setViewport({ width, height: 900 });
-    await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+    if (width === 1280) await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
     const errors: string[] = [];
     let smokeBlocked = false;
     page.on('pageerror', (err) => {
