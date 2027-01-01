@@ -656,8 +656,19 @@ Certificate: the sheet never reflows at any width — only the fit scale changes
 | File | What it is |
 | --- | --- |
 | `Molten Pour Index.dc.html` | The redesign. All three views, the WebGL rig, the shader, the full simulation and scoring port. Open directly in a browser. |
-| `github.md` | Repo linkage and the screen → source-file map. |
 
-Reference sources in `EPW80/moltenpour@main`: `app/ceremony/`, `app/sigil/`,
-`app/certificate/`, `app/collection/`, `app/pour/record.ts`, `api/pour/pour.go`, and the
-original design handoff at `docs/handoffs/certificate-of-waste/`.
+## Repository map
+
+Last design sync with `EPW80/moltenpour@main` was 6 August 2026 at 05:03:38 UTC.
+The prototype used a single mobile-first Design Component with a port of the
+simulation, clamp, hash, and rarity logic. It included empty, settling, sealing,
+and error states.
+
+| Screen | Repository files |
+| --- | --- |
+| Ceremony | [Pour screen](../../../app/ceremony/PourScreen.tsx), [rig](../../../app/ceremony/rig.ts), [renderer](../../../app/ceremony/metaball.ts), [tiers](../../../app/ceremony/tiers.ts), [telemetry](../../../app/sigil/telemetry.ts), [rarity](../../../app/sigil/rarity.ts) |
+| Sigil | [SVG](../../../app/sigil/SigilSvg.tsx), [generator](../../../app/sigil/sigil.ts) |
+| Certificate of Waste | [Certificate](../../../app/certificate/Certificate.tsx), [print CSS](../../../app/certificate/print.css), [Bodoni](../../../app/certificate/fonts/bodoni.css), [original design handoff](../certificate-of-waste/README.md) |
+| Collection | [Gallery](../../../app/collection/Gallery.tsx), [record](../../../app/pour/record.ts) |
+| App shell | [App](../../../app/App.tsx), [global CSS](../../../app/global.css), [HTML entry point](../../../index.html), [design tokens](../../../app/design/tokens.ts) |
+| Mint record | [Go mint record](../../../api/pour/pour.go) |
