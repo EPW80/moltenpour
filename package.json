@@ -10,6 +10,7 @@
     "gencorpus": "vite-node app/sigil/gencorpus.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "preflight": "node scripts/preflight.mjs",
     "verify:journeys": "vite-node scripts/verify-journeys.ts",
     "verify:intro": "vite-node scripts/verify-intro.ts",
     "verify:certificate": "vite-node scripts/verify-certificate.ts",

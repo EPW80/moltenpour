@@ -23,3 +23,11 @@ backups/
 .agents/
 .claude/
 skills-lock.json
+
+# Local credentials stay out of source control.
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+/app/key.txt
