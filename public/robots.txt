@@ -1,0 +1,5 @@
+# Leave noindex responses readable to crawlers.
+User-agent: *
+Allow: /
+
+Sitemap: https://moltenpour.fly.dev/sitemap.xml
