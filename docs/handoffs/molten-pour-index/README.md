@@ -580,11 +580,10 @@ enabled border). Hot-gold ticks are `rgba(245,214,122,.6)`–`.72`.
 Singular is the only place violet appears in the type system — it is the payoff for the plum
 ground running under everything else.
 
-**Type.** Two families only.
+**Type in the original prototype.**
 - `ui-monospace, 'SF Mono', Menlo, monospace` — every label, control, and datum.
-- `'Bodoni Moda', serif` — display, prices, table values, mottos. Self-hosted (woff2, 400
-  and 400 italic) at `app/certificate/fonts/`; **keep it self-hosted** — the repo notes this
-  is deliberate, and the certificate must render identically offline and in print.
+- `'Bodoni Moda', serif` — display, prices, table values, mottos. The original app
+  bundled regular and italic WOFF2 files so the certificate could render offline.
 
 Scale: 11px instrument labels (uppercase, `letter-spacing` 1.2–4.5px) · 12px sheet labels and
 notice body · 16–17px Bodoni values · 22px mottos · 26px sealing motto · 34px sheet title ·
@@ -643,8 +642,8 @@ Certificate: the sheet never reflows at any width — only the fit scale changes
 
 ## Assets
 
-- **Bodoni Moda** woff2, weights 400 and 400 italic, self-hosted — already in the repo at
-  `app/certificate/fonts/`, with `bodoni.css` declaring the faces. Nothing new to source.
+- The current app bundles [Source Serif 4](../../../app/design/typography.css) for
+  screen and print.
 - **Grain** is an inline SVG `feTurbulence` data URI, not an image file.
 - **Sigils** are generated at runtime from the seed — no assets.
 - No icons, no imagery, no logos. Every mark on screen is type, rule, or generated geometry.
@@ -668,7 +667,7 @@ and error states.
 | --- | --- |
 | Ceremony | [Pour screen](../../../app/ceremony/PourScreen.tsx), [rig](../../../app/ceremony/rig.ts), [renderer](../../../app/ceremony/metaball.ts), [tiers](../../../app/ceremony/tiers.ts), [telemetry](../../../app/sigil/telemetry.ts), [rarity](../../../app/sigil/rarity.ts) |
 | Sigil | [SVG](../../../app/sigil/SigilSvg.tsx), [generator](../../../app/sigil/sigil.ts) |
-| Certificate of Waste | [Certificate](../../../app/certificate/Certificate.tsx), [print CSS](../../../app/certificate/print.css), [Bodoni](../../../app/certificate/fonts/bodoni.css), [original design handoff](../certificate-of-waste/README.md) |
+| Certificate of Waste | [Certificate](../../../app/certificate/Certificate.tsx), [print CSS](../../../app/certificate/print.css), [Typography](../../../app/design/typography.css), [original design handoff](../certificate-of-waste/README.md) |
 | Collection | [Gallery](../../../app/collection/Gallery.tsx), [record](../../../app/pour/record.ts) |
 | App shell | [App](../../../app/App.tsx), [global CSS](../../../app/global.css), [HTML entry point](../../../index.html), [design tokens](../../../app/design/tokens.ts) |
 | Mint record | [Go mint record](../../../api/pour/pour.go) |

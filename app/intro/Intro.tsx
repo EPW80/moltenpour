@@ -4,7 +4,7 @@
  * First open in a session plays a ~4 s Three.js sequence over the homepage and
  * fades into it: gold is poured, it pools, the pool becomes a sigil, the sigil
  * is named. The type rides over the canvas as HTML — crisp, and the real
- * self-hosted Bodoni — the sequence is skippable (button or Esc), and
+ * self-hosted Source Serif 4 — the sequence is skippable (button or Esc), and
  * reduced-motion / no-WebGL / slow-load visitors get a static fallback instead
  * of a blank stage.
  *
@@ -15,7 +15,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { APP_GROUND, COLOR, FONT, GRAIN_URL } from '../design/tokens';
+import { APP_GROUND, COLOR, GRAIN_URL } from '../design/tokens';
 import { hasWebGL2 } from '../design/webgl';
 import type { IntroFrameData, IntroSceneHandle } from './introScene';
 
@@ -298,7 +298,6 @@ export function Intro({ onBusyChange, onDismiss }: {
           display: 'flex',
           justifyContent: 'center',
           opacity: 0,
-          fontFamily: FONT.instrument,
           fontSize: 11,
           letterSpacing: '4.5px',
           textIndent: '4.5px',
@@ -347,7 +346,6 @@ export function Intro({ onBusyChange, onDismiss }: {
           ref={titleRef}
           style={{
             opacity: 0,
-            fontFamily: FONT.display,
             fontWeight: 400,
             fontSize: 'clamp(40px, 8.4vw, 76px)',
             lineHeight: 0.95,
@@ -362,7 +360,6 @@ export function Intro({ onBusyChange, onDismiss }: {
           <span style={{ flex: 1, height: 1, background: 'linear-gradient(90deg, transparent, rgba(201,146,46,.6))' }} />
           <span
             style={{
-              fontFamily: FONT.display,
               fontStyle: 'italic',
               fontSize: 19,
               letterSpacing: '2px',
@@ -390,7 +387,6 @@ export function Intro({ onBusyChange, onDismiss }: {
           background: 'rgba(12,7,15,.4)',
           border: '1px solid rgba(201,146,46,.28)',
           color: COLOR.goldLabel,
-          fontFamily: FONT.instrument,
           fontSize: 11,
           letterSpacing: '3px',
           textTransform: 'uppercase',

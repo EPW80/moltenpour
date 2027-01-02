@@ -32,7 +32,6 @@
 import { SigilSvg } from "../sigil/SigilSvg";
 import {
   COLOR,
-  FONT,
   GRAIN_URL,
   LEADER_RULE,
   PAGE_GROUND,
@@ -112,7 +111,6 @@ export function Certificate({ pour, grain = true }: Props) {
         overflow: "hidden",
         background: PAGE_GROUND,
         color: COLOR.goldBody,
-        fontFamily: FONT.instrument,
         // Without this the dark ground is dropped at print and the certificate
         // comes out as gold text on white paper.
         printColorAdjust: "exact",
@@ -237,7 +235,6 @@ export function Certificate({ pour, grain = true }: Props) {
           <h1
             style={{
               margin: 0,
-              fontFamily: FONT.display,
               fontWeight: 400,
               fontSize: 34,
               lineHeight: 1,
@@ -279,7 +276,6 @@ export function Certificate({ pour, grain = true }: Props) {
             />
             <span
               style={{
-                fontFamily: FONT.display,
                 fontStyle: "italic",
                 fontSize: 17,
                 letterSpacing: "2px",
@@ -367,7 +363,6 @@ export function Certificate({ pour, grain = true }: Props) {
               <dd
                 style={{
                   margin: 0,
-                  fontFamily: FONT.display,
                   fontSize: 17,
                   letterSpacing: ".4px",
                   color: accent,
@@ -391,7 +386,6 @@ export function Certificate({ pour, grain = true }: Props) {
         >
           <span
             style={{
-              fontFamily: FONT.display,
               fontStyle: "italic",
               fontSize: 22,
               letterSpacing: "1.5px",
@@ -423,7 +417,6 @@ export function Certificate({ pour, grain = true }: Props) {
           </span>
           <span
             style={{
-              fontFamily: FONT.display,
               fontStyle: "italic",
               fontSize: 14,
               letterSpacing: ".5px",

@@ -20,7 +20,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 
 import { TIERS } from './ceremony/tiers';
 import { PourScreen, type Phase } from './ceremony/PourScreen';
-import { APP_GROUND, COLOR, COLUMN_RULE, FONT, RARITY_PRESENTATION, RADIUS } from './design/tokens';
+import { APP_GROUND, COLOR, COLUMN_RULE, RARITY_PRESENTATION, RADIUS } from './design/tokens';
 import { useIsWide } from './design/viewport';
 import { hasWebGL2 } from './design/webgl';
 import { readSettledDraft, writeSettledDraft } from './pour/settledDraft';
@@ -32,7 +32,6 @@ import type { CheckoutBalance, CollectionSummary, MintRequest, PourRecord } from
 
 import { checkoutKey, clearCheckoutKey, clearCheckoutReturn, readCheckoutReturn } from './pour/checkout';
 
-import './certificate/fonts/bodoni.css';
 import './certificate/print.css';
 
 type View = 'ceremony' | 'collection' | 'certificate';
@@ -353,7 +352,6 @@ export function App() {
         boxSizing: 'border-box',
         background: APP_GROUND,
         color: COLOR.goldBody,
-        fontFamily: FONT.instrument,
       }}
     >
       {!introVisible && showDecorativeGround && view !== 'certificate' && (
@@ -409,7 +407,7 @@ export function App() {
           <span style={{ writingMode: 'vertical-rl', fontSize: 11, letterSpacing: '4.5px', textTransform: 'uppercase', color: COLOR.goldLabel, whiteSpace: 'nowrap' }}>
             Office of Disbursement · Folio {pours.length > 0 ? pours[0].ledgerPosition.toLocaleString('en-US') : '—'}
           </span>
-          <span style={{ writingMode: 'vertical-rl', fontFamily: FONT.display, fontStyle: 'italic', fontSize: 14, letterSpacing: '1px', color: COLOR.goldFaint, whiteSpace: 'nowrap' }}>
+          <span style={{ writingMode: 'vertical-rl', fontStyle: 'italic', fontSize: 14, letterSpacing: '1px', color: COLOR.goldFaint, whiteSpace: 'nowrap' }}>
             non revertitur
           </span>
         </aside>
@@ -435,7 +433,6 @@ export function App() {
           <h1
             style={{
               margin: 0,
-              fontFamily: FONT.display,
               fontWeight: 400,
               fontSize: 'clamp(38px, 5.2vw, 62px)',
               lineHeight: 0.92,
@@ -463,7 +460,7 @@ export function App() {
             <span>{view !== 'ceremony' ? 'Live · register open' :
               configState === 'loading' ? 'Checking tiers…' : STATUS_LINE[phase]}</span>
           </span>
-          <span style={{ fontFamily: FONT.display, fontStyle: 'italic', fontSize: 15, letterSpacing: '.5px', textTransform: 'none', color: COLOR.goldFaint }}>
+          <span style={{ fontStyle: 'italic', fontSize: 15, letterSpacing: '.5px', textTransform: 'none', color: COLOR.goldFaint }}>
             rev. vii — mmxxvi
           </span>
         </div>
@@ -641,7 +638,7 @@ export function App() {
           <span style={{ position: 'relative', display: 'block', width: 230, height: 1, background: COLOR.ruleRow, overflow: 'hidden' }}>
             <span className="mp-seal" style={{ position: 'absolute', left: 0, top: 0, height: 1, background: COLOR.goldHot }} />
           </span>
-          <span className="mp-rise" style={{ fontFamily: FONT.display, fontStyle: 'italic', fontSize: 26, letterSpacing: '1.5px', color: COLOR.goldCream }}>
+          <span className="mp-rise" style={{ fontStyle: 'italic', fontSize: 26, letterSpacing: '1.5px', color: COLOR.goldCream }}>
             non revertitur
           </span>
         </div>
@@ -663,7 +660,6 @@ function Tab({ active, disabled, onClick, children }: { active: boolean; disable
         border: `1px solid ${active ? 'rgba(245,214,122,.4)' : 'rgba(201,146,46,.14)'}`,
         background: active ? 'rgba(201,146,46,.12)' : 'transparent',
         color: active ? COLOR.goldCream : COLOR.goldLabel,
-        fontFamily: FONT.instrument,
         fontSize: 11,
         letterSpacing: '3px',
         textTransform: 'uppercase',

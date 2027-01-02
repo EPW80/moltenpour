@@ -4,7 +4,7 @@
  * Gold is poured, it pools, the pool becomes a sigil, the sigil is named — the
  * whole product story with no words beyond the title. This module owns only the
  * GPU scene and its own requestAnimationFrame; the overlay's type lives in HTML
- * (crisp, real self-hosted Bodoni, and free to load) inside Intro.tsx, which
+ * (crisp, real self-hosted Source Serif 4, and free to load) inside Intro.tsx, which
  * calls playIntroScene after dynamically importing this file. See Intro.tsx for
  * the gating.
  *
