@@ -18,14 +18,11 @@ import { createRoot } from "react-dom/client";
 
 import { Certificate } from "./Certificate";
 import { RARITIES, type Rarity } from "../sigil/rarity";
-import { COLOR, FONT } from "../design/tokens";
+import { COLOR } from "../design/tokens";
 import type { PourRecord } from "../pour/record";
 
-// proof.html loads nothing but this module, so these two imports are the only
-// path by which the page gets a typeface and a ground. Without the first, the
-// sheet renders in a fallback serif — silently, and both scripts that drive this
-// page then measure the wrong metrics. Not print.css: see below.
-import "./fonts/bodoni.css";
+// proof.html loads the shared typeface. The proof provides its own print rules
+// so it can render both individual certificates and the rarity comparison.
 import "../global.css";
 
 /** One representative record per rarity, at a plausible tier for that outcome. */
@@ -95,7 +92,6 @@ function Proof() {
     <main
       style={{
         padding: 24,
-        fontFamily: FONT.instrument,
         color: COLOR.goldBody,
       }}
     >

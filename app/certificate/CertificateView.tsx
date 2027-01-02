@@ -16,7 +16,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 import { Certificate, PAGE_H, PAGE_W } from "./Certificate";
-import { COLOR, FONT } from "../design/tokens";
+import { COLOR } from "../design/tokens";
 import type { PourRecord } from "../pour/record";
 
 type Zoom = "fit" | "full";
@@ -139,7 +139,6 @@ function ToolbarButton({
         background: "transparent",
         border: 0,
         color: COLOR.goldBody,
-        fontFamily: FONT.instrument,
         fontSize: 11,
         letterSpacing: "2.6px",
         textTransform: "uppercase",

@@ -1,6 +1,6 @@
 import { Component, type ReactNode } from "react";
 
-import { COLOR, FONT, RADIUS } from "./design/tokens";
+import { COLOR, RADIUS } from "./design/tokens";
 
 type Props = { children: ReactNode; fallback?: ReactNode };
 type State = { failed: boolean };
@@ -34,7 +34,6 @@ export class ErrorBoundary extends Component<Props, State> {
           justifyContent: "center",
           background: COLOR.shadeDeep,
           color: COLOR.goldBody,
-          fontFamily: FONT.instrument,
           padding: 24,
           boxSizing: "border-box",
         }}
@@ -63,7 +62,6 @@ export class ErrorBoundary extends Component<Props, State> {
           </span>
           <span
             style={{
-              fontFamily: FONT.display,
               fontStyle: "italic",
               fontSize: 24,
               lineHeight: 1.15,
@@ -82,7 +80,6 @@ export class ErrorBoundary extends Component<Props, State> {
               border: `1px solid ${COLOR.ruleStage}`,
               borderRadius: RADIUS.button,
               color: COLOR.goldCream,
-              fontFamily: FONT.instrument,
               fontSize: 11,
               letterSpacing: "2.6px",
               textTransform: "uppercase",

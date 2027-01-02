@@ -24,10 +24,6 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 
-button {
-  font: inherit;
-}
-
 /* Radius scale: 14px panels, 10px stage and primary buttons, 8px rows, tabs and
    9px sigil wells, 5px chips, 999px pills. Each component sets its own from RADIUS in
    app/design/tokens.ts; there is no app-wide default here. */

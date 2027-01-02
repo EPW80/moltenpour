@@ -41,7 +41,7 @@ import {
 } from "./rig";
 import { formatConsideration, reachableRarity, TIERS, tierAt } from "./tiers";
 import { classify, scoreParts, THRESHOLDS, type Rarity } from "../sigil/rarity";
-import { CARD_BORDER, CARD_GROUND, CARD_SHADOW, COLOR, FONT, GRAIN_URL, RARITY_PRESENTATION, RADIUS } from "../design/tokens";
+import { CARD_BORDER, CARD_GROUND, CARD_SHADOW, COLOR, GRAIN_URL, RARITY_PRESENTATION, RADIUS } from "../design/tokens";
 import type { MintRequest } from "../pour/record";
 import { writeSettledDraft } from "../pour/settledDraft";
 
@@ -763,7 +763,6 @@ export function PourScreen({
                     border: 0,
                     borderRadius: RADIUS.row,
                     color: selected ? COLOR.goldCream : COLOR.goldLabel,
-                    fontFamily: FONT.instrument,
                     textAlign: "left",
                     // The tier is fixed the moment the stream opens.
                     cursor: poured || withdrawn ? "not-allowed" : "pointer",
@@ -820,7 +819,6 @@ export function PourScreen({
                   </span>
                   <span
                     style={{
-                      fontFamily: FONT.display,
                       fontSize: 17,
                       letterSpacing: ".2px",
                       fontVariantNumeric: "tabular-nums",
@@ -868,7 +866,6 @@ export function PourScreen({
             >
               <span
                 style={{
-                  fontFamily: FONT.display,
                   fontSize: "clamp(30px, 3.4vw, 42px)",
                   lineHeight: 0.92,
                   color: COLOR.goldCream,
@@ -878,7 +875,6 @@ export function PourScreen({
               </span>
               <span
                 style={{
-                  fontFamily: FONT.display,
                   fontSize: "clamp(30px, 3.4vw, 42px)",
                   lineHeight: 0.92,
                   color: COLOR.bronze,
@@ -891,7 +887,6 @@ export function PourScreen({
             <p
               style={{
                 margin: 0,
-                fontFamily: FONT.display,
                 fontStyle: "italic",
                 fontSize: 17,
                 lineHeight: 1.45,
@@ -1144,7 +1139,6 @@ export function PourScreen({
               borderRadius: RADIUS.button,
               boxShadow: settled ? "0 0 30px -8px rgba(245,214,122,.45)" : "none",
               color: settled || buying ? COLOR.goldCream : COLOR.goldFaint,
-              fontFamily: FONT.instrument,
               fontSize: 11,
               letterSpacing: "3px",
               textTransform: "uppercase",
@@ -1175,7 +1169,6 @@ export function PourScreen({
                 border: `1px solid ${COLOR.ruleStage}`,
                 borderRadius: RADIUS.button,
                 color: COLOR.goldLabel,
-                fontFamily: FONT.instrument,
                 fontSize: 11,
                 letterSpacing: "2.4px",
                 textTransform: "uppercase",

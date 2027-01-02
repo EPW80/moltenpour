@@ -9,7 +9,7 @@
  * same stored seed, so the tile and the sheet cannot disagree.
  */
 
-import { CARD_BORDER, COLOR, FONT, RARITY_PRESENTATION, RADIUS } from "../design/tokens";
+import { CARD_BORDER, COLOR, RARITY_PRESENTATION, RADIUS } from "../design/tokens";
 import { SigilSvg } from "../sigil/SigilSvg";
 import { formatConsideration, formatUSD } from "../ceremony/tiers";
 import { formatOrdinal, type PourRecord } from "../pour/record";
@@ -95,7 +95,6 @@ export function Gallery({ state, notice, onRetry, onLoadMore, totalCents, pours,
           </span>
           <span
             style={{
-              fontFamily: FONT.display,
               fontStyle: "italic",
               fontSize: 22,
               letterSpacing: ".6px",
@@ -151,7 +150,6 @@ export function Gallery({ state, notice, onRetry, onLoadMore, totalCents, pours,
                     transition:
                       "border-color .2s, transform .25s cubic-bezier(.22,1,.36,1), box-shadow .25s",
                     cursor: "pointer",
-                    fontFamily: FONT.instrument,
                     textAlign: "left",
                   }}
                 >
@@ -214,7 +212,6 @@ export function Gallery({ state, notice, onRetry, onLoadMore, totalCents, pours,
                     </span>
                     <span
                       style={{
-                        fontFamily: FONT.display,
                         fontSize: 16,
                         color: COLOR.bronze,
                         fontVariantNumeric: "tabular-nums",
@@ -241,7 +238,6 @@ export function Gallery({ state, notice, onRetry, onLoadMore, totalCents, pours,
             border: `1px solid ${COLOR.ruleStage}`,
             borderRadius: RADIUS.button,
             color: COLOR.goldCream,
-            fontFamily: FONT.instrument,
             fontSize: 11,
             letterSpacing: "2.6px",
             textTransform: "uppercase",

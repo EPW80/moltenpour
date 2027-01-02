@@ -29,9 +29,9 @@ production mode explicitly.
 app/
   sigil/        hashSeed, generateSigil, clampTelemetry, rarity  ── ported to Go
   ceremony/     tiers, the metaball rig and its telemetry tap, the pour screen
-  certificate/  the A4 document and its on-screen frame, self-hosted Bodoni, print CSS
+  design/       design tokens and the self-hosted Source Serif 4 typeface
+  certificate/  the A4 document and its on-screen frame, print CSS
   collection/   the gallery
-  design/       the specimen-ledger palette
 api/
   sigil/        the Go half of the ported core + its corpus
   pour/         mint, and the ledger — memory and SQLite behind one Store

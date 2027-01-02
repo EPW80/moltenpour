@@ -103,13 +103,6 @@ export const BACKGROUND = { intensity: 0.65, dimWhilePouring: 0.45, maxAlpha: 0.
 export const GRAIN_URL =
   "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/></filter><rect width='140' height='140' filter='url(%23n)'/></svg>\")";
 
-export const FONT = {
-  /** Display face. Self-hosted for the PDF path — see app/certificate/fonts. */
-  display: "'Bodoni Moda', serif",
-  /** Instrument labels. 12px floor, never smaller. */
-  instrument: "ui-monospace, 'SF Mono', Menlo, monospace",
-} as const;
-
 /**
  * The certificate's label floor. A legibility decision, not a style one, and the
  * sheet does not go under it.
